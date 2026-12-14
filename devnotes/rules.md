@@ -10,6 +10,7 @@
 ## Format
 
 - File name: kebab-case topic, e.g. `flux-form-tracers.md`.
+- Scripts that produced a note's numbers go in a folder of the same name next to it (`frazil-ice/` for `frazil-ice.md`). They take run directories as arguments, so that they hold no machine paths, and say in a header comment how to run them.
 - Header block, always in this order:
   - `# Title`: the feature or idea, not the outcome.
   - **Type:** improvement | dead end | open question

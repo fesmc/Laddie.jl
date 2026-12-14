@@ -25,6 +25,7 @@ The water column is that of the deepest 500 m subcell:
 - With the nearest-front ocean, 99 % of the cells with H > 2000 m sat on a forcing border. `FrontBlend` removes most of them (`improvements/front-blend.md`).
 - Under warm (Mathiot) forcing, the cells at H_max are isolated one-cell spikes in deep Ronne, set off by the switch to warm forcing. dt and ν do not change them.
 - Removing dead-end cells from the mask removed the worst runaway (a 32 m/s one-cell pocket), and dt tripled (26 → 84 s).
+- These cells weigh on any process that scales with H. With the 2 km absolute cap, 26 % of the basal freezing and 57 % of `RelaxedFrazilIce`'s frazil (τ 24 h) come from cells with H ≥ water column (`deadends/frazil-ice.md`).
 - The cold state is not in equilibrium in H: from day 400 to 600, mean H grows 46.5 → 50.3 m (+8 %) and refreezing 47.0 → 51.8 Gt/yr, while melt changes by −0.5 %.
 
 ## Candidate explanations

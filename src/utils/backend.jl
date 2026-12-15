@@ -2,13 +2,6 @@
 # Kernel launches
 # ============================================================================
 
-# The cells a kernel visits, its last argument: every cell of the launch range.  A
-# kernel takes its index as `I = @index(Global, NTuple); i, j = _cell(cells, I)`, two
-# statements because KernelAbstractions' CPU backend rewrites `@index` only as a
-# statement of its own.
-struct DenseCells end
-@inline _cell(::DenseCells, I) = I
-
 # Launch `kernel!(out, args..., cells)` over the full extent of `out`, on its backend.
 # Every kernel writes its first argument, and every array has the grid's size.
 # CPU: long blocks along the first (column-major inner) index keep the inner loops
@@ -17,8 +10,15 @@ struct DenseCells end
 # 1000×1000 cells on 1–16 threads.
 _workgroup(::CPU) = (128, 32)
 _workgroup(::Any) = (32, 8)   # GPU: 256 threads, warp-aligned x-dimension
+# Over a list of active cells: 1024 cells per CPU task, 256 GPU threads (as in the
+# spike of 2026-12-14).
+_workgroup(backend, ndrange) = _workgroup(backend)
+_workgroup(::CPU, ::NTuple{1}) = 1024
+_workgroup(::Any, ::NTuple{1}) = 256
 
 launch!(kernel!, cells, out, args...) = launch_range!(kernel!, size(out), cells, out, args...)
+launch!(kernel!, cells::ActiveCells{<:AbstractVector}, out, args...) =
+    launch_range!(kernel!, (length(cells.full),), cells.full, out, args...)
 
 # Launch a stencil kernel over the interior cells only, the full array minus its
 # one-cell border ring.  The kernel offsets its index by one past the ring, so
@@ -28,13 +28,15 @@ launch!(kernel!, cells, out, args...) = launch_range!(kernel!, size(out), cells,
 # raise the neighbour reads to slices; for the wrapped reads that remain, see the
 # forms Reactant handles at `_xp1`.
 launch_interior!(kernel!, cells, out, args...) = launch_range!(kernel!, size(out) .- 2, cells, out, args...)
+launch_interior!(kernel!, cells::ActiveCells{<:AbstractVector}, out, args...) =
+    launch_range!(kernel!, (length(cells.interior),), cells.interior, out, args...)
 
 # Launch over `ndrange`, a block of `out` that the kernel places itself.  `launch!`
 # and `launch_interior!` go through here, and so does every backend method (the
 # Reactant extension's).
 function launch_range!(kernel!, ndrange, cells, out, args...)
     backend = _launch_backend(KA.get_backend(out))
-    kernel!(backend, _workgroup(backend))(out, args..., cells; ndrange)
+    kernel!(backend, _workgroup(backend, ndrange))(out, args..., cells; ndrange)
     return nothing
 end
 
@@ -78,7 +80,15 @@ _matrices_to_backend(x, ::Type{A}, backend) where {A} =
 _grid_to_backend(g::Grid{FT,A}, backend) where {FT,A} =
     _host_arrays(_matrices_to_backend(g, A, backend))
 _geometry_to_backend(g::Geometry{A}, backend) where {A} =
-    _host_arrays(_matrices_to_backend(g, A, backend))
+    _with_cells(_host_arrays(_matrices_to_backend(g, A, backend)), _cells_to_backend(g.cells, backend))
+
+# The cells the kernels of `x` (a `Geometry` or a `Model`) visit, replaced by `cells`.
+_with_cells(g::Geometry, cells) = _mapfields(y -> y isa AbstractCells ? cells : y, g)
+_with_cells(m::Model, cells) = _mapfields(y -> y isa Geometry ? _with_cells(y, cells) : y, m)
+
+_cells_to_backend(cells::DenseCells, backend) = cells
+_cells_to_backend(cells::ActiveCells, backend) =
+    ActiveCells(cells.rings, _to_device(backend, cells.full), _to_device(backend, cells.interior))
 
 # The host-only arrays of a moved grid or geometry (integer masks, coordinate vectors),
 # by the type `A` its matrices now have: unchanged here; the Reactant extension wraps
@@ -199,7 +209,8 @@ _reactant_device(::Any) = error(
 )
 _reactant_execution(b) = _reactant_device(b)
 
-to_backend(m::Model, b::ReactantBackend) = to_backend(m, _reactant_device(b))
+# Reactant runs dense: a gathered index `x[map[n]]` cannot be raised to slices.
+to_backend(m::Model, b::ReactantBackend) = to_backend(_with_cells(m, DenseCells()), _reactant_device(b))
 _iostate_to_backend(io::IOState, b::ReactantBackend) =
     _iostate_to_backend(io, _reactant_device(b))
 _execution(b::ReactantBackend) = _reactant_execution(b)

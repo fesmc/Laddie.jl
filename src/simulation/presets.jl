@@ -24,7 +24,7 @@ Convenience constructor for the idealised ISOMIP+ channel geometry
 - `FT`: floating-point precision type (default `Float64`; use `Float32` for GPU).
 - `params`: `Params` object (default `Params(; FT)`, the ISOMIP+-canonical values).
 - `domain_cropping`, `preprocess`: forwarded to `Grid`.
-- `boundary`: forwarded to `Model`.
+- `boundary`, `cells`: forwarded to `Model`.
 - any other keyword (`dt`, `time_stepper`, `cfl`, `stop`, `output`, `restart`,
   `debug`) is forwarded to [`Simulation`](@ref).
 
@@ -49,6 +49,7 @@ function build_isomip(
     ice_forcing = PrescribedIceForcing(),
     params = Params(; FT),
     boundary = BoundaryConditions(),
+    cells = AutoCells(),
     domain_cropping = NoDomainCropping(),
     preprocess = AbstractPreprocess[],
     simulation_kwargs...,
@@ -75,7 +76,7 @@ function build_isomip(
     forcing = CavityForcing(ISOMIPForcing(isomipcond; FT), ice_forcing)
 
     grid = Grid(mask, z_draft_raw, dx, dy; preprocess, domain_cropping, backend, FT)
-    model = Model(grid; forcing, params, boundary)
+    model = Model(grid; forcing, params, boundary, cells)
     return Simulation(model; simulation_kwargs...)
 end
 

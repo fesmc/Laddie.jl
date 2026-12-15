@@ -163,7 +163,7 @@ struct Geometry{A<:AbstractMatrix,M<:AbstractMatrix,C}
     umask::A
     "active v-points: between two active cells, or an active cell and the ocean beyond, not facing a wall"
     vmask::A
-    "the cells the kernels visit: `DenseCells()`, every cell of the launch range"
+    "the cells the kernels visit: `DenseCells()`, or the built map of `ActiveCells` that `Model` sets"
     cells::C
 end
 

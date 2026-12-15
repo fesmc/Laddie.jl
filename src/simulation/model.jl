@@ -348,6 +348,8 @@ masks, wall indicators, ice-base slope, Coriolis field) from the grid and these 
   `PrescribedIceForcing($(DEFAULT_T_ICE_FARFIELD))`.
 - `params`: a [`Params`](@ref) at the grid's precision (default `Params(; FT)`).
 - `boundary`: a [`BoundaryConditions`](@ref) (default `BoundaryConditions()`).
+- `cells`: the cells the kernels visit, [`AutoCells`](@ref)`()` (default: only the active cells
+  on mostly inactive crops), [`ActiveCells`](@ref)`()` or [`DenseCells`](@ref)`()`.
 
 Full-domain 2D inputs (ice temperature, latitude, ocean forcing) are cropped with the grid.
 The border ring must hold no active cell, and an ice front needs an ocean cell between it and
@@ -370,6 +372,7 @@ function Model(
     forcing,
     params::Params = Params(; FT),
     boundary::BoundaryConditions = BoundaryConditions(),
+    cells::AbstractCells = AutoCells(),
 ) where {FT}
     forcing = _as_cavity_forcing(forcing)
     boundary = _mapfields(bc -> _promote_param(bc, FT), boundary)
@@ -406,6 +409,9 @@ function Model(
     _init_exchange_velocities!(cache, params.melting)
     m = Model(grid, geometry, state, cache, params, boundary, forcing)
     _initialize_prognostics!(m)
+    # Set after the initialisation, which runs dense: the cells outside the map then
+    # hold what a dense model holds.
+    m = _with_cells(m, _resolve_cells(cells, geometry.tmask))
     m = _model_on(m, backend)
     return m
 end

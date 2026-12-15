@@ -33,6 +33,7 @@ include("utils/preprocessing.jl")
 include("utils/io.jl")
 include("simulation/variables.jl")
 include("utils/utils.jl")
+include("utils/cells.jl")
 include("simulation/grid.jl")
 include("simulation/state.jl")
 include("simulation/cache.jl")
@@ -52,6 +53,7 @@ include("simulation/presets.jl")
 include("utils/show.jl")
 
 export Model, Grid, State, Cache, Params, BoundaryConditions
+export AbstractCells, DenseCells, ActiveCells, AutoCells
 export CPU   # KernelAbstractions' CPU backend, the default everywhere
 export Simulation, Clock, OutputConfig, DebugConfig, time_step!
 export build_isomip,

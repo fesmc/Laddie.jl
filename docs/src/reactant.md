@@ -32,6 +32,8 @@ run!(rsim; days = 30)
   1e-5 to 1e-4 in Float32.
 - **`DebugConfig(check_nans = true)` is ignored**, because a data-dependent error cannot
   be traced. The blow-up check at the sync points still runs.
+- **Models run dense.** `to_backend` switches a model with an [`ActiveCells`](@ref) map to
+  [`DenseCells`](@ref): a list of indices cannot be raised (see [Active cells](@ref)).
 
 ## Fusion strategies
 

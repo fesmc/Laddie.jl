@@ -126,6 +126,7 @@ makedocs(;
         "Preprocessing" => "preprocessing.md",
         "Output and restarts" => "output.md",
         "Adding a scheme" => "extending.md",
+        "Active cells" => "active_cells.md",
         "Reactant backend" => "reactant.md",
         "Examples" => [
             "ISOMIP+" => "generated/isomip.md",

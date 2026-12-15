@@ -177,6 +177,11 @@ const SCHEME_SCENARIOS = [
         r = reactant_compile(mm -> (mm.H.present .+= 1; mm), m)(m)
         @test r.grid.mask === m.grid.mask && r.resolved_mask === m.resolved_mask
         @test Array(m.H.present) ≈ Array(cpu.H.present) .+ 1
+        # Reactant runs dense: an ActiveCells map (gathered indices do not raise) is dropped
+        # on the way in, so it never enters a compiled program.
+        mapped = build_isomip(CPU(); KW..., cells = ActiveCells()).model
+        @test mapped.cells isa ActiveCells{<:AbstractVector}
+        @test to_backend(mapped, ReactantBackend()).cells isa DenseCells
     end
 
     @testset "forward-mode AD through reactant_compile" begin

@@ -1,17 +1,29 @@
-# Robert-Asselin time filter applied to one leapfrog level.
+# Robert-Asselin time filter of the present level of H, U, V, T and S, in one pass.
 @kernel function _robert_asselin_kernel!(
-    present,
-    @Const(past),
-    @Const(future),
-    @Const(mask),
+    H, @Const(H_past), @Const(H_future),
+    U, @Const(U_past), @Const(U_future),
+    V, @Const(V_past), @Const(V_future),
+    T, @Const(T_past), @Const(T_future),
+    S, @Const(S_past), @Const(S_future),
+    @Const(tmask),
+    @Const(umask),
+    @Const(vmask),
     nu,
     cells,
 )
     nu = _val(nu)
     I = @index(Global, NTuple)
     i, j = _cell(cells, I)
-    @inbounds present[i, j] +=
-        nu / 2 * (past[i, j] + future[i, j] - 2 * present[i, j]) * mask[i, j]
+    _robert_asselin!(H, H_past, H_future, tmask, nu, i, j)
+    _robert_asselin!(U, U_past, U_future, umask, nu, i, j)
+    _robert_asselin!(V, V_past, V_future, vmask, nu, i, j)
+    _robert_asselin!(T, T_past, T_future, tmask, nu, i, j)
+    _robert_asselin!(S, S_past, S_future, tmask, nu, i, j)
+end
+
+@inline function _robert_asselin!(present, past, future, mask, nu, i, j)
+    @inbounds present[i, j] += nu / 2 * (past[i, j] + future[i, j] - 2 * present[i, j]) * mask[i, j]
+    return
 end
 
 # ==================================================================
@@ -764,18 +776,20 @@ function _step_model!(m, integrator::LeapfrogIntegrator, dt; kwargs...)
 end
 
 function apply_robert_asselin_filter!(m, nu)
-    for (var, mask) in
-        ((m.H, m.tmask), (m.U, m.umask), (m.V, m.vmask), (m.T, m.tmask), (m.S, m.tmask))
-        launch!(
-            _robert_asselin_kernel!,
-            m.cells,
-            var.present,
-            var.past,
-            var.future,
-            mask,
-            nu,
-        )
-    end
+    H, U, V, T, S = m.H, m.U, m.V, m.T, m.S
+    launch!(
+        _robert_asselin_kernel!,
+        m.cells,
+        H.present, H.past, H.future,
+        U.present, U.past, U.future,
+        V.present, V.past, V.future,
+        T.present, T.past, T.future,
+        S.present, S.past, S.future,
+        m.tmask,
+        m.umask,
+        m.vmask,
+        nu,
+    )
     # Refresh density and convection on the filtered level, as LADDIE v1
     # does.  The next `advance_leapfrog!` recomputes both on the rotated level, but
     # this call is not redundant: under ResetToAmbientConvection it resets the filtered T/S,

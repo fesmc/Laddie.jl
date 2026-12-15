@@ -70,7 +70,7 @@ $(TYPEDSIGNATURES)
 Apply the tracer bounds of `m.params` to the tracer field `q`, temperature for
 `quantity = Val(:T)`, salinity for `Val(:S)`.  Only inside the domain: unmasked, the
 salinity floor would raise every inactive cell from S = 0 to `S_min`, breaking the
-invariant that prognostics are zero outside `tmask` (see `_clamp_thickness!`).
+invariant that prognostics are zero outside `tmask` (see `_clamped_thickness`).
 """
 apply_tracer_bounds!(m, q, quantity) = apply_tracer_bounds!(m, m.params.tracer_bounds, q, quantity)
 

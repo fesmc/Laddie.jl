@@ -128,7 +128,7 @@ function momentum_outflow(m, advect)
     advect(m, buf)
     return buf
 end
-# Divides by the stepped thickness, before `_clamp_thickness!`; the kernel's
+# Divides by the stepped thickness, after `_clamped_thickness`; the kernel's
 # max(H⁺, H*) is H⁺ here.
 function momentum_step(::FluxMomentumForm, m, U, rhs, dt, face, mask, _, _, _, speed)
     outflow = momentum_outflow(m, U === m.U ? Laddie.momentum_advection_U : Laddie.momentum_advection_V)
@@ -158,7 +158,7 @@ tracer_step(m, q, rhs, dt; extra_sink = 0) =
 tracer_step(::AdvectiveTracerForm, m, q, rhs, dt, _) =
     q.past .+ Laddie.div0(rhs .- tracer_thickness_tendency(m, q.present, dt), m.H.present) .*
               m.tmask .* dt
-# The flux form divides by the stepped thickness, before `_clamp_thickness!`, and
+# The flux form divides by the stepped thickness, after `_clamped_thickness`, and
 # takes the terms that remove water at the layer's own q at the new level: the
 # outflow through the faces, the cap detrainment and `extra_sink`.
 function tracer_step(::FluxTracerForm, m, q, rhs, dt, extra_sink)

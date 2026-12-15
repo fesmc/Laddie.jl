@@ -200,7 +200,7 @@ end
             ) * tmask[i, j]
         nentr[i, j] = entr[i, j] + ent2[i, j] - detr[i, j]
         # First guess of the stepped H, then the excess over the cap.  The floor
-        # wins where the cap is below H_min, as in `_clamp_thickness_kernel!`.
+        # wins where the cap is below H_min, as in `_clamped_thickness`.
         # Masked cells may sit under a bed of -Inf, hence the `ifelse`.
         H_star = H_past[i, j] + (convH[i, j] + melt[i, j] - _at(frazil, i, j) + nentr[i, j]) * dt2
         H_top = smooth_max(

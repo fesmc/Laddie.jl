@@ -66,6 +66,7 @@ end
 @inline _face_drag(C_d, ::Number, i, j, i2, j2) = C_d
 @inline _face_drag(C_d, f::AbstractArray, i, j, i2, j2) = @inbounds C_d * (f[i, j] + f[i2, j2]) / 2
 
+# The thickness step, then its clamp (`_clamped_thickness`), in one pass.
 @kernel function _step_thickness_kernel!(
     out,
     @Const(H0),
@@ -74,21 +75,45 @@ end
     @Const(nentr),
     @Const(detr_cap),
     @Const(tmask),
+    @Const(z_draft),
+    @Const(z_bed),
     frazil,
+    max_layer_thickness,
+    H_min,
     dt,
     cells,
 )
-    dt, frazil = _val(dt), _val(frazil)
+    dt, frazil, H_min = _val(dt), _val(frazil), _val(H_min)
     I = @index(Global, NTuple)
     i, j = _cell(cells, I)
-    @inbounds out[i, j] = ifelse(
-        iszero(tmask[i, j]),
-        H0[i, j],
-        _unclamped_thickness(H0, convH, melt, nentr, detr_cap, frazil, i, j, dt),
-    )
+    @inbounds begin
+        H = ifelse(
+            iszero(tmask[i, j]),
+            H0[i, j],
+            _unclamped_thickness(H0, convH, melt, nentr, detr_cap, frazil, i, j, dt),
+        )
+        out[i, j] = _clamped_thickness(max_layer_thickness, H, z_draft[i, j], z_bed[i, j], tmask[i, j], H_min)
+    end
 end
 
-# The thickness the thickness step forms before `_clamp_thickness!`, the `H*` of the
+# The upper bound of `max_layer_thickness` (see `cap_layer_thickness`), then the
+# H_min floor.  Both are enforced before the step, by `detr_cap` and `ent2`
+# (`step_entrainment!`), so this is a safety net: it binds only where the first guess
+# there misses the stepped H — in the bootstrap step, which spans dt rather than the
+# 2·dt both are computed for, and by rounding.  Under `FluxTracerForm` the tracer step
+# accounts for what it moves (`tracer_update`).
+#
+# The H_min floor must respect the domain mask: inactive cells hold H = 0.  A non-zero
+# H outside the domain would leak into the interior, because the face averages of the
+# Laplacian stencils (`_face_avg`) divide the *sum* over a cell pair by the number of
+# active cells in it, biasing the diffusion of every boundary cell.
+@inline function _clamped_thickness(max_layer_thickness, H, z_draft, z_bed, tmask, H_min)
+    # ExactKinks: the stepped H sits on its bounds; see `SmoothKinks`.
+    H_capped = cap_layer_thickness(max_layer_thickness, ExactKinks(), H, z_draft, z_bed, tmask)
+    return max(H_capped, H_min) * tmask
+end
+
+# The thickness the thickness step forms before `_clamped_thickness`, the `H*` of the
 # flux forms (see `FluxTracerForm`, `FluxMomentumForm`).
 @inline _unclamped_thickness(H_past, convH, melt, nentr, detr_cap, frazil, i, j, dt) =
     @inbounds H_past[i, j] + (convH[i, j] + melt[i, j] + nentr[i, j] - detr_cap[i, j] - _at(frazil, i, j)) * dt
@@ -567,7 +592,11 @@ function step_thickness!(m, dt)
         m.nentr,
         m.detr_cap,
         m.tmask,
+        m.z_draft,
+        m.z_bed,
         m.frazil,
+        m.params.max_layer_thickness,
+        m.H_min,
         dt,
     )
     return
@@ -623,56 +652,6 @@ function step_salinity!(m, dt, dHdt_span = dt)
     return
 end
 
-# The upper bound of `max_layer_thickness` (see `cap_layer_thickness`), then the
-# H_min floor, in one pass.  Both are enforced before the step, by `detr_cap` and
-# `ent2` (`step_entrainment!`), so this is a safety net: it binds only where the
-# first guess there misses the stepped H — in the bootstrap step, which spans dt
-# rather than the 2·dt both are computed for, and by rounding.  Under
-# `FluxTracerForm` the tracer step accounts for what it moves (`tracer_update`).
-function _clamp_thickness!(m)
-    launch!(
-        _clamp_thickness_kernel!,
-        m.cells,
-        m.H.future,
-        m.z_draft,
-        m.z_bed,
-        m.tmask,
-        m.params.max_layer_thickness,
-        m.H_min,
-    )
-    return
-end
-
-@kernel function _clamp_thickness_kernel!(
-    H,
-    @Const(z_draft),
-    @Const(z_bed),
-    @Const(tmask),
-    max_layer_thickness,
-    H_min,
-    cells,
-)
-    H_min = _val(H_min)
-    I = @index(Global, NTuple)
-    i, j = _cell(cells, I)
-    @inbounds begin
-        H[i, j] = cap_layer_thickness(
-            max_layer_thickness,
-            ExactKinks(),   # the stepped H sits on its bounds; see `SmoothKinks`
-            H[i, j],
-            z_draft[i, j],
-            z_bed[i, j],
-            tmask[i, j],
-        )
-        # The H_min floor must respect the domain mask: inactive cells hold H = 0.
-        # A non-zero H outside the domain would leak into the interior, because
-        # the face averages of the Laplacian stencils (`_face_avg`) divide the
-        # *sum* over a cell pair by the number of active cells in it, biasing the
-        # diffusion of every boundary cell.
-        H[i, j] = max(H[i, j], H_min) * tmask[i, j]
-    end
-end
-
 # A NaN on the shelf: one reduction over the whole domain, which reads no scratch
 # array, so it holds whichever cells the kernels visit.
 function _check_nans_shelf!(m, varname, arr, clock)
@@ -712,7 +691,6 @@ end
 # error reports the time of `clock`.
 function _step_fields!(m, span, dHdt_span, blend; check_nans = false, clock = nothing)
     step_thickness!(m, span)
-    _clamp_thickness!(m)
     H = _momentum_thickness!(m, blend)
     convective_relaxation!(m, m.convection)
     check_nans && _check_nans_shelf!(m, "H", m.H.future, clock)

@@ -97,7 +97,7 @@ function cap_layer_thickness end
     return ifelse(has_bed, smooth_min(kinks, H, cap, eH), H) * tmask
 end
 
-# The caps reach `_net_entrainment_kernel!` and `_clamp_thickness_kernel!` whole, so their field has to be adapted
+# The caps reach `_net_entrainment_kernel!` and `_step_thickness_kernel!` whole, so their field has to be adapted
 # with the other kernel arguments: a traced parameter (Reactant) becomes a device
 # scalar there.  Identity on the CPU and CUDA backends.
 Adapt.@adapt_structure AbsoluteMaxLayerThickness

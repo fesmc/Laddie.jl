@@ -75,3 +75,19 @@ end
     @test all(f -> !(getfield(md.cache, f) isa AbstractMatrix) ||
         getfield(md.cache, f)[onmap] == getfield(mm.cache, f)[onmap], fieldnames(typeof(md.cache)))
 end
+
+@testset "Diagnostics of a mapped model read no stale scratch" begin
+    dense = Simulation(_multishelf_model(; cells = DenseCells()); dt = 60.0, cfl = ExactCFL())
+    mapped = Simulation(_multishelf_model(; cells = ActiveCells()); dt = 60.0, cfl = ExactCFL())
+    for _ = 1:5
+        time_step!(dense)
+        time_step!(mapped)
+    end
+    # What another diagnostic may leave in `diag` outside the map.
+    mapped.model.diag .= Inf
+    @test Laddie._cfl_number(mapped) == Laddie._cfl_number(dense)
+    mapped.model.diag .= Inf
+    @test meltstats(mapped) == meltstats(dense)
+    mapped.model.diag .= NaN
+    @test Laddie._check_nans_shelf!(mapped.model, "H", mapped.model.H.present, mapped.clock) === nothing
+end

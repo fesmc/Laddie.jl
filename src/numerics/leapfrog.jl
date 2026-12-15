@@ -673,17 +673,11 @@ end
     end
 end
 
-# Tracer bounds inside the domain only; see `leapfrog_step!`.
-# `quantity` is `Val(:T)` or `Val(:S)`, the ε of `SmoothKinks` it takes.
-@kernel function _nan_on_shelf_kernel!(flag, @Const(arr), @Const(tmask), cells)
-    I = @index(Global, NTuple)
-    i, j = _cell(cells, I)
-    @inbounds flag[i, j] = isnan(arr[i, j]) & (tmask[i, j] > 0)
-end
-
+# A NaN on the shelf: one reduction over the whole domain, which reads no scratch
+# array, so it holds whichever cells the kernels visit.
 function _check_nans_shelf!(m, varname, arr, clock)
-    launch!(_nan_on_shelf_kernel!, m.cells, m.diag, arr, m.tmask)
-    any(>(0), m.diag) && error(
+    nan_on_shelf = mapreduce((a, t) -> isnan(a) & (t > 0), |, arr, m.tmask)
+    nan_on_shelf && error(
         "NaN in $varname at t = $(round(_t_days(clock, m), digits=4)) days " *
         "(iteration $(clock.iteration))",
     )

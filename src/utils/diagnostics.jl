@@ -71,11 +71,13 @@ end
     end
 end
 
+# Dense on every model: the reductions that follow read the whole of `diag`, which other
+# diagnostics fill outside the cells of an `ActiveCells` map.
 function _launch_tpoint_diag!(kernel!, m)
     nx, ny = size(m.diag)
     launch!(
         kernel!,
-        m.cells,
+        DenseCells(),
         m.diag,
         m.U.present,
         m.V.present,

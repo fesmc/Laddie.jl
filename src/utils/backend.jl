@@ -86,6 +86,23 @@ _geometry_to_backend(g::Geometry{A}, backend) where {A} =
 _with_cells(g::Geometry, cells) = _mapfields(y -> y isa AbstractCells ? cells : y, g)
 _with_cells(m::Model, cells) = _mapfields(y -> y isa Geometry ? _with_cells(y, cells) : y, m)
 
+"""
+    with_cells(model, cells = AutoCells())
+    with_cells(sim, cells = AutoCells())
+
+`model` (or `sim` with its model) with the cells its kernels visit set from `cells`, an
+[`AbstractCells`](@ref), built from its current masks on its backend: to rebuild an
+[`ActiveCells`](@ref) map after the geometry changed. Every array is shared with `model`; a
+model on Reactant stays on [`DenseCells`](@ref).
+"""
+with_cells(m::Model, cells::AbstractCells = AutoCells()) = _with_cells(m, _cells_on(m.tmask, cells))
+with_cells(sim::Simulation, cells::AbstractCells = AutoCells()) =
+    _mapfields(y -> y isa Model ? with_cells(y, cells) : y, sim)
+
+# The cells `cells` resolves to on the masks `tmask`, on their backend (the Reactant
+# extension keeps them dense).
+_cells_on(tmask, cells) = _cells_to_backend(_resolve_cells(cells, tmask), KA.get_backend(tmask))
+
 _cells_to_backend(cells::DenseCells, backend) = cells
 _cells_to_backend(cells::ActiveCells, backend) =
     ActiveCells(cells.rings, _to_device(backend, cells.full), _to_device(backend, cells.interior))

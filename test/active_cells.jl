@@ -91,3 +91,32 @@ end
     mapped.model.diag .= NaN
     @test Laddie._check_nans_shelf!(mapped.model, "H", mapped.model.H.present, mapped.clock) === nothing
 end
+
+@testset "with_cells rebuilds the map from the current masks" begin
+    m = _multishelf_model(; cells = DenseCells())
+    mapped = with_cells(m, ActiveCells())
+    @test mapped.cells.full == _multishelf_model(; cells = ActiveCells()).cells.full
+    @test mapped.H.present === m.H.present          # every array shared
+    @test with_cells(m).cells isa ActiveCells       # AutoCells: 17 % of this crop
+    @test with_cells(mapped, DenseCells()).cells isa DenseCells
+    # A run switched to a map midway stays bit-identical to a dense one.
+    dense = Simulation(_multishelf_model(; cells = DenseCells()); dt = 60.0)
+    switched = Simulation(_multishelf_model(; cells = DenseCells()); dt = 60.0)
+    for _ = 1:10
+        time_step!(dense)
+        time_step!(switched)
+    end
+    switched = with_cells(switched, ActiveCells())
+    @test switched.model.cells isa ActiveCells{<:AbstractVector}
+    for _ = 1:10
+        time_step!(dense)
+        time_step!(switched)
+    end
+    for v in (:H, :U, :V, :T, :S)
+        @test getfield(dense.model.state, v).present == getfield(switched.model.state, v).present
+    end
+    # The map follows a mask changed in place.
+    m.tmask .= 0
+    m.tmask[30, 20] = 1
+    @test length(with_cells(m, ActiveCells()).cells.full) == 9
+end

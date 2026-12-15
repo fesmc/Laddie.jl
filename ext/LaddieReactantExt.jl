@@ -178,6 +178,9 @@ Laddie._host_array(::Type{<:Reactant.AbstractConcreteArray}, y::Array) = HostArr
 Laddie._host_array(::Type{<:Reactant.AbstractConcreteArray}, y::HostArray) = y
 Laddie._host_array(::Type, y::HostArray) = parent(y)
 
+# Reactant runs dense (see `to_backend`), also when a map is rebuilt (`with_cells`).
+Laddie._cells_on(::Reactant.AbstractConcreteArray, cells) = Laddie.DenseCells()
+
 # Tracing leaves it untouched, as Reactant does for a `BitArray`, and the code that
 # rebuilds the results of a compiled program embeds the object instead of its elements.
 Reactant.make_tracer(seen, @nospecialize(prev::HostArray), @nospecialize(path), mode; kwargs...) = prev

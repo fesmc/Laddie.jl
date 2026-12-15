@@ -24,6 +24,7 @@ AbstractCells
 AutoCells
 ActiveCells
 DenseCells
+with_cells
 ```
 
 ## Running on Reactant

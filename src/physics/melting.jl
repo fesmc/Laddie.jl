@@ -245,10 +245,12 @@ const _GAMMA_T_OVER_S = 35
     l2,
     l3,
     conduction,
+    cells,
 )
     gamT, gamS, c_p, c_i, L, l1, l2, l3, conduction =
         _val(gamT), _val(gamS), _val(c_p), _val(c_i), _val(L), _val(l1), _val(l2), _val(l3), _val(conduction)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     FT = typeof(c_p)
     @inbounds begin
         # Effective latent heat, per cell: L_eff = L - c_i*T_i.  Colder ice soaks up
@@ -304,9 +306,11 @@ end
     ScCorr,
     nu0,
     kinks,
+    cells,
 )
     PrCorr, ScCorr, nu0 = _val(PrCorr), _val(ScCorr), _val(nu0)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     FT = typeof(nu0)
     @inbounds begin
         us = ustar[i, j]
@@ -320,6 +324,7 @@ end
 function _compute_turbulent_transfer_coefficients!(m, mp::TurbulentGamTMelting)
     launch!(
         _turbulent_gamma_kernel!,
+        m.cells,
         m.gamT,
         m.gamS,
         m.ustar,
@@ -359,6 +364,7 @@ function _launch_three_eq_melt!(m)
     gamT, gamS = _exchange_velocities(m)
     launch!(
         _three_eq_melt_kernel!,
+        m.cells,
         m.melt,
         m.Tb,
         m.T.present,
@@ -392,6 +398,7 @@ function melt!(m, ::PrescribedMelting)
     ustar!(m)
     launch!(
         _prescribed_melt_kernel!,
+        m.cells,
         m.melt,
         m.Tb,
         m.gamT,
@@ -438,10 +445,12 @@ end
     l2,
     l3,
     conduction,
+    cells,
 )
     c_p, c_i, L, l1, l2, l3, conduction =
         _val(c_p), _val(c_i), _val(L), _val(l1), _val(l2), _val(l3), _val(conduction)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     FT = typeof(c_p)
     @inbounds begin
         z = zero(FT)
@@ -483,14 +492,15 @@ Sets `m.ustar`, `m.gamT`, `m.gamS`, `m.melt`, `m.Tb`.
 """
 function melt!(m, mp::UStarGamTMelting)
     ustar!(m)
-    launch!(_ustar_gamma_kernel!, m.gamT, m.gamS, m.ustar, m.tmask, mp.Gamma_T, mp.ratio)
+    launch!(_ustar_gamma_kernel!, m.cells, m.gamT, m.gamS, m.ustar, m.tmask, mp.Gamma_T, mp.ratio)
     _launch_three_eq_melt!(m)
     return nothing
 end
 
-@kernel function _ustar_gamma_kernel!(gamT, gamS, @Const(ustar), @Const(tmask), Gamma_T, ratio)
+@kernel function _ustar_gamma_kernel!(gamT, gamS, @Const(ustar), @Const(tmask), Gamma_T, ratio, cells)
     Gamma_T, ratio = _val(Gamma_T), _val(ratio)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         g = Gamma_T * ustar[i, j] * tmask[i, j]
         gamT[i, j] = g
@@ -507,9 +517,10 @@ Sets `m.ustar`, `m.gamT`, `m.melt`, `m.Tb` (the freezing point at the layer sali
 """
 function melt!(m, mp::TwoEquationMelting)
     ustar!(m)
-    launch!(_ustar_gamT_kernel!, m.gamT, m.ustar, m.tmask, mp.Gamma_TS)
+    launch!(_ustar_gamT_kernel!, m.cells, m.gamT, m.ustar, m.tmask, mp.Gamma_TS)
     launch!(
         _two_eq_melt_kernel!,
+        m.cells,
         m.melt,
         m.Tb,
         m.T.present,
@@ -530,9 +541,10 @@ function melt!(m, mp::TwoEquationMelting)
     return nothing
 end
 
-@kernel function _ustar_gamT_kernel!(gamT, @Const(ustar), @Const(tmask), Gamma)
+@kernel function _ustar_gamT_kernel!(gamT, @Const(ustar), @Const(tmask), Gamma, cells)
     Gamma = _val(Gamma)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds gamT[i, j] = Gamma * ustar[i, j] * tmask[i, j]
 end
 
@@ -556,10 +568,12 @@ end
     l2,
     l3,
     conduction,
+    cells,
 )
     c_p, c_i, L, l1, l2, l3, conduction =
         _val(c_p), _val(c_i), _val(L), _val(l1), _val(l2), _val(l3), _val(conduction)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     FT = typeof(c_p)
     @inbounds begin
         Tf = _freezing_point(S[i, j], z_draft[i, j], l1, l2, l3)

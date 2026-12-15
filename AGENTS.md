@@ -149,7 +149,8 @@ Simulation
 ├── model :: Model
 │   ├── grid :: Grid                    # Nx, Ny, dx, dy, mask, z_draft, z_bed, x, y, crop
 │   ├── geometry :: Geometry            # derived masks (tmask, umask, vmask, …), wall indicators
-│   │                                   # (gl…/lnd… with N/S/E/W = +y/−y/+x/−x), dzdx, dzdy, Coriolis f
+│   │                                   # (gl…/lnd… with N/S/E/W = +y/−y/+x/−x), dzdx, dzdy, Coriolis f,
+│   │                                   # cells the kernels visit (DenseCells or an ActiveCells map)
 │   ├── state :: State                  # prognostics H, U, V, T, S — each a Var{LX,LY} on the
 │   │                                   # Arakawa C-grid with leapfrog levels past/present/future
 │   ├── cache :: Cache                  # diagnostics and work arrays (melt, Tb, Ta, Sa, drho, ustar,

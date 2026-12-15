@@ -195,9 +195,11 @@ struct ExactCFL <: AbstractCFL end
     dy,
     Nx,
     Ny,
+    cells,
 )
     g, dx, dy = _val(g), _val(dx), _val(dy)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = typeof(g)
         u = (U[i, j] + U[_xm1(i, Nx), j]) / 2

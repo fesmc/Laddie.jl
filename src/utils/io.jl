@@ -430,9 +430,10 @@ _int(a) = _primal.(view(Array(a), 2:(size(a, 1)-1), 2:(size(a, 2)-1)))
 # t-grid velocity accumulation fused with the staggered average — avoids the
 # two circshift allocations per step that im_half()/jm_half() would cost.  Accumulation
 # is dt-weighted (× dt) so the time average is correct when dt varies.
-@kernel function _accum_ut_kernel!(av, @Const(U), Nx, dt)
+@kernel function _accum_ut_kernel!(av, @Const(U), Nx, dt, cells)
     dt = _val(dt)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = eltype(av)
         half = FT(0.5)
@@ -441,9 +442,10 @@ _int(a) = _primal.(view(Array(a), 2:(size(a, 1)-1), 2:(size(a, 2)-1)))
     end
 end
 
-@kernel function _accum_vt_kernel!(av, @Const(V), Ny, dt)
+@kernel function _accum_vt_kernel!(av, @Const(V), Ny, dt, cells)
     dt = _val(dt)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = eltype(av)
         half = FT(0.5)
@@ -468,6 +470,7 @@ _accum_series!(::NamedTuple{()}, m, dt) = nothing
 # is that of the velocities averaged onto T-points (as `meltstats`).
 _accum_series!(a, m, dt) = launch!(
     _accum_series_kernel!,
+    m.cells,
     a.H,
     a.T,
     a.S,
@@ -503,9 +506,11 @@ _accum_series!(a, m, dt) = launch!(
     Nx,
     Ny,
     dt,
+    cells,
 )
     dt = _val(dt)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = eltype(H_acc)
         half = FT(0.5)
@@ -539,9 +544,9 @@ end
 
 _accum_field!(av, src, m, dt) = (av .+= src(m) .* dt)
 _accum_field!(av, ::Val{:t_u}, m, dt) =
-    launch!(_accum_ut_kernel!, av, m.U.present, size(av, 1), dt)
+    launch!(_accum_ut_kernel!, m.cells, av, m.U.present, size(av, 1), dt)
 _accum_field!(av, ::Val{:t_v}, m, dt) =
-    launch!(_accum_vt_kernel!, av, m.V.present, size(av, 2), dt)
+    launch!(_accum_vt_kernel!, m.cells, av, m.V.present, size(av, 2), dt)
 # T − Tf(S, z_b), with the liquidus of the melt kernel; negative where supercooled.
 _accum_field!(av, ::Val{:supercooling}, m, dt) =
     (av .+= (m.T.present .- (m.l1 .* m.S.present .+ m.l2 .+ m.l3 .* m.z_draft)) .* dt)

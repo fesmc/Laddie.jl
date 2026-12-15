@@ -90,7 +90,7 @@ function icebase_slope(::MaskedIceSlope, tmask, z_draft_ft, dx_ft, dy_ft, FT)
 end
 
 # ============================================================================
-# Geometry{A, M} — everything derived from the grid once a model has decided
+# Geometry{A, M, C} — everything derived from the grid once a model has decided
 # which cells are active.  Owned by the Model; the Grid itself carries only what is
 # independent of any modelling choice.
 #
@@ -98,7 +98,8 @@ end
 # average) are not stored: the kernels read them from the neighbouring cell, and the
 # reference equation terms (test/equation_terms.jl) use `ip_count` & co. (utils.jl).
 # `A` and `M` are the float and integer matrix types, with no separate element-type
-# parameter, so traced or dual arrays fit them as they are.
+# parameter, so traced or dual arrays fit them as they are; `C` is the type of the
+# cells the kernels visit (`DenseCells`, utils/backend.jl).
 # ============================================================================
 
 """
@@ -113,7 +114,7 @@ partition the wall faces, the grounding line taking precedence.
 # Fields
 $(TYPEDFIELDS)
 """
-struct Geometry{A<:AbstractMatrix,M<:AbstractMatrix}
+struct Geometry{A<:AbstractMatrix,M<:AbstractMatrix,C}
     "the grid mask after the gaps condition: gap cells (`4`) become ocean (`0`) under `SinkGapsBC` and stay `4` under `ConnectedGapsBC` (CPU)"
     resolved_mask::M
     "ice-base slope along x (dimensionless)"
@@ -162,6 +163,8 @@ struct Geometry{A<:AbstractMatrix,M<:AbstractMatrix}
     umask::A
     "active v-points: between two active cells, or an active cell and the ocean beyond, not facing a wall"
     vmask::A
+    "the cells the kernels visit: `DenseCells()`, or the built map of `ActiveCells` that `Model` sets"
+    cells::C
 end
 
 # Build all masks and wall indicators from the gap-resolved integer `mask`
@@ -260,6 +263,7 @@ function Geometry(
         isf,
         umask,
         vmask,
+        DenseCells(),
     )
 end
 

@@ -287,7 +287,7 @@ end
     # RelaxToAmbientConvection is the same sink applied gradually, so conv2 is gated too.
     m_rlx, _, _ = destabilize(RelaxToAmbientConvection(FT(10000.0)))
     Laddie.convection!(m_rlx.model)
-    Laddie.precompute_integration_terms!(m_rlx.model, m_rlx.model.H.present, 2 * m_rlx.clock.dt)
+    Laddie.convective_relaxation!(m_rlx.model, m_rlx.model.convection)
     @test all(m_rlx.model.conv2[gap_ix] .== 0)
     @test all(m_rlx.model.conv2[shelf] .> 0)
 
@@ -404,7 +404,7 @@ end
             T1, S1, H1 = copy(T), copy(S), copy(H)
             Laddie._gap_surface_kernel!(KernelAbstractions.CPU())(
                 T1, S1, H1, Ta, Sa, zeros(1, 5), tmask, imask, Q, 1.0, rho0, c_p, L, l1, l2, 0.0,
-                5.0, tau, eos, dt; ndrange = (1, 5))
+                5.0, tau, eos, dt, Laddie.DenseCells(); ndrange = (1, 5))
             (T1, S1, H1)
         end
         T1, S1, H1 = step()
@@ -624,9 +624,6 @@ end
     # against P = 0 in the masked neighbour, and V1FrontPressure 3× that: its face averages
     # collapse to the front cell's values.
     m_v = run(V1FrontPressure())
-    # Hdrho is cached before the Robert–Asselin filter changes H and δρ; inside a step the
-    # kernel reads them at one level, so refresh the cache to that of H.present.
-    m_v.Hdrho .= m_v.H.present .* m_v.drho
     P(m) = (m.g / 2) .* m.drho .* m.H.present .^ 2 .* m.tmask
     u_split(m) = u_pressure_depth(m) .+ u_pressure_density(m)
     v_split(m) = v_pressure_depth(m) .+ v_pressure_density(m)

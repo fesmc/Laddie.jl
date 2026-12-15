@@ -17,6 +17,16 @@ meltstats
 to_backend
 ```
 
+## Cells the kernels visit
+
+```@docs
+AbstractCells
+AutoCells
+ActiveCells
+DenseCells
+with_cells
+```
+
 ## Running on Reactant
 
 See [Reactant backend](@ref) for the setup, the fusion strategies and their cost, and

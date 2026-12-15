@@ -12,6 +12,7 @@ include("setup.jl")
     @testset "Boundary conditions" begin include("boundary_conditions.jl") end
     @testset "Time stepping" begin include("time_stepping.jl") end
     @testset "Numerics" begin include("numerics.jl") end
+    @testset "Active cells" begin include("active_cells.jl") end
     @testset "Output" begin include("output.jl") end
     @testset "Display" begin include("display.jl") end
     @testset "Verification" begin include("verification.jl") end

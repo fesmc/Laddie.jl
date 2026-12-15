@@ -54,6 +54,7 @@ frazil!(m, ::NoFrazilIce) = nothing
 function frazil!(m, fz::RelaxedFrazilIce)
     launch!(
         _frazil_kernel!,
+        m.cells,
         m.frazil,
         m.T.past,
         m.S.past,
@@ -84,10 +85,12 @@ end
     l2,
     l3,
     kinks,
+    cells,
 )
     relaxation_time, c_p, L, l1, l2, l3 =
         _val(relaxation_time), _val(c_p), _val(L), _val(l1), _val(l2), _val(l3)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = typeof(c_p)
         supercooling = _smax0(kinks, l1 * S[i, j] + l2 + l3 * z_draft[i, j] - T[i, j], kink_width(kinks, :T))

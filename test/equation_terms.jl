@@ -39,8 +39,10 @@ using Laddie: xm1, ym1, xp1, yp1, ip_half, jp_half, im_half, jm_half, ip_count, 
 
 # -- U-momentum terms (Eq. 2) -----------------------------------------------
 
+# ∂H/∂t over `span`, as the kernels form it (`Laddie._dHdt`)
+@inline dHdt(m, span) = (m.H.future .- m.H.past) ./ span
 # U·∂H/∂t  (thickness-tendency coupling)
-@inline u_thickness_tendency(m) = m.U.present .* ip_t(m, m.dHdt)
+@inline u_thickness_tendency(m, span) = m.U.present .* ip_t(m, dHdt(m, span))
 # ∇·(HUu)  (momentum advection)
 @inline u_advection(m) = copy(momentum_advection_U(m))
 # Per-face weight on the depth-gradient PGF term: always 1 on a fully-interior
@@ -55,10 +57,10 @@ using Laddie: xm1, ym1, xp1, yp1, ip_half, jp_half, im_half, jm_half, ip_count, 
 
 # g·H̄·ρ̄·∂H/∂x  (pressure gradient from plume-thickness depth)
 @inline u_pressure_depth(m) =
-    m.g .* ip_t(m, m.Hdrho) .* (xm1(m.H.present .* m.tmask) .- m.H.present) ./ m.dx .*
+    m.g .* ip_t(m, m.H.present .* m.drho) .* (xm1(m.H.present .* m.tmask) .- m.H.present) ./ m.dx .*
     _pgf_gate(m, ip_count(m.tmask))
 # g·H̄·ρ̄·∂z_draft/∂x  (baroclinic pressure via ice-base slope)
-@inline u_pressure_slope(m) = m.g .* ip_t(m, m.Hdrho .* m.dzdx)
+@inline u_pressure_slope(m) = m.g .* ip_t(m, m.H.present .* m.drho .* m.dzdx)
 # ½g·H̄²·∂δρ/∂x  (internal pressure gradient)
 @inline u_pressure_density(m) =
     (m.g / 2) .* ip_t(m, m.H.present) .^ 2 .* (xm1(m.drho) .- m.drho) ./ m.dx .*
@@ -79,15 +81,15 @@ using Laddie: xm1, ym1, xp1, yp1, ip_half, jp_half, im_half, jm_half, ip_count, 
 # -- V-momentum terms (Eq. 3) -----------------------------------------------
 
 # V·∂H/∂t  (thickness-tendency coupling)
-@inline v_thickness_tendency(m) = m.V.present .* jp_t(m, m.dHdt)
+@inline v_thickness_tendency(m, span) = m.V.present .* jp_t(m, dHdt(m, span))
 # ∇·(HVv)  (momentum advection)
 @inline v_advection(m) = copy(momentum_advection_V(m))
 # g·H̄·ρ̄·∂H/∂y  (pressure gradient from plume-thickness depth; see u_pressure_depth)
 @inline v_pressure_depth(m) =
-    m.g .* jp_t(m, m.Hdrho) .* (ym1(m.H.present .* m.tmask) .- m.H.present) ./ m.dy .*
+    m.g .* jp_t(m, m.H.present .* m.drho) .* (ym1(m.H.present .* m.tmask) .- m.H.present) ./ m.dy .*
     _pgf_gate(m, jp_count(m.tmask))
 # g·H̄·ρ̄·∂z_draft/∂y  (baroclinic pressure via ice-base slope)
-@inline v_pressure_slope(m) = m.g .* jp_t(m, m.Hdrho .* m.dzdy)
+@inline v_pressure_slope(m) = m.g .* jp_t(m, m.H.present .* m.drho .* m.dzdy)
 # ½g·H̄²·∂δρ/∂y  (internal pressure gradient)
 @inline v_pressure_density(m) =
     (m.g / 2) .* jp_t(m, m.H.present) .^ 2 .* (ym1(m.drho) .- m.drho) ./ m.dy .*
@@ -113,9 +115,9 @@ closure_state(m, v) = Laddie.closure_field(v, Laddie.closure_level(m.params.inte
 # at the present level and divides by H̄; the flux form steps H̄U, divides by the new
 # face thickness, and takes the detrainments, frazil and drag at the new level.
 u_momentum_step(m, rhs, dt) = momentum_step(m.params.momentum_form, m, m.U, rhs, dt, ip_t, m.umask,
-    u_thickness_tendency(m), u_bottom_drag(m), u_detrainment(m), u_drag_speed(m))
+    u_thickness_tendency(m, dt), u_bottom_drag(m), u_detrainment(m), u_drag_speed(m))
 v_momentum_step(m, rhs, dt) = momentum_step(m.params.momentum_form, m, m.V, rhs, dt, jp_t, m.vmask,
-    v_thickness_tendency(m), v_bottom_drag(m), v_detrainment(m), v_drag_speed(m))
+    v_thickness_tendency(m, dt), v_bottom_drag(m), v_detrainment(m), v_drag_speed(m))
 momentum_step(::AdvectiveMomentumForm, m, U, rhs, dt, face, mask, tendency, drag, detrainment, _) =
     U.past .+ Laddie.div0(rhs .- tendency .- drag .- detrainment, face(m, m.H.present)) .* mask .* dt
 # The outflow rate of the upstream advection, which the flux form takes at the new
@@ -126,7 +128,7 @@ function momentum_outflow(m, advect)
     advect(m, buf)
     return buf
 end
-# Divides by the stepped thickness, before `_clamp_thickness!`; the kernel's
+# Divides by the stepped thickness, after `_clamped_thickness`; the kernel's
 # max(H⁺, H*) is H⁺ here.
 function momentum_step(::FluxMomentumForm, m, U, rhs, dt, face, mask, _, _, _, speed)
     outflow = momentum_outflow(m, U === m.U ? Laddie.momentum_advection_U : Laddie.momentum_advection_V)
@@ -138,7 +140,7 @@ end
 # -- Tracer terms (Eqs. 4–5) -------------------------------------------------
 
 # q·∂H/∂t  (thickness-tendency coupling)
-@inline tracer_thickness_tendency(m, q) = q .* m.dHdt
+@inline tracer_thickness_tendency(m, q, span) = q .* dHdt(m, span)
 # ∇·(H·u·q)  (horizontal tracer advection)
 @inline tracer_advection(m, q) =
     upwind_advection_T(similar(m.H.present), m, m.H.present .* q)
@@ -154,9 +156,9 @@ end
 tracer_step(m, q, rhs, dt; extra_sink = 0) =
     tracer_step(m.params.tracer_form, m, q, rhs, dt, extra_sink)
 tracer_step(::AdvectiveTracerForm, m, q, rhs, dt, _) =
-    q.past .+ Laddie.div0(rhs .- tracer_thickness_tendency(m, q.present), m.H.present) .*
+    q.past .+ Laddie.div0(rhs .- tracer_thickness_tendency(m, q.present, dt), m.H.present) .*
               m.tmask .* dt
-# The flux form divides by the stepped thickness, before `_clamp_thickness!`, and
+# The flux form divides by the stepped thickness, after `_clamped_thickness`, and
 # takes the terms that remove water at the layer's own q at the new level: the
 # outflow through the faces, the cap detrainment and `extra_sink`.
 function tracer_step(::FluxTracerForm, m, q, rhs, dt, extra_sink)

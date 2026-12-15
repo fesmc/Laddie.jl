@@ -127,9 +127,11 @@ Base.show(io::IO, e::RoquetEOS) =
     @Const(z_draft),
     @Const(H),
     eos,
+    cells,
 )
     eos = _val(eos)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds drho[i, j] =
         _drho(Sa[i, j], S[i, j], Ta[i, j], T[i, j], _layer_depth(z_draft[i, j], H[i, j]), eos) * tmask[i, j]
 end
@@ -137,6 +139,7 @@ end
 "Reduced (dimensionless) density `δρ = Δρ_a/ρ₀` of the ambient water against the layer, `β(S_a − S) − α(T_a − T)` for [`LinearEOS`](@ref) (Lambert et al. 2023, Eqs. 6–7)."
 density!(m) = launch!(
     _density_kernel!,
+    m.cells,
     m.drho,
     m.Sa,
     m.S.present,

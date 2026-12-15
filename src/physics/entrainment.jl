@@ -81,6 +81,7 @@ function entrainment!(m, ep::HollandEntrainment)
     level = closure_level(m.params.integrator)
     launch_interior!(
         _holland_entrainment_kernel!,
+        m.cells,
         m.entr,
         m.detr,
         closure_field(m.U, level),
@@ -105,6 +106,7 @@ $(TYPEDSIGNATURES)
 function entrainment!(m, ep::GasparEntrainment)
     launch!(
         _buoyancy_entrainment_kernel!,
+        m.cells,
         m.entr,
         m.detr,
         m.T.present,
@@ -142,6 +144,7 @@ function step_entrainment!(m, span)
     upwind_advection_T(m.convH, m, m.H.present)
     launch!(
         _net_entrainment_kernel!,
+        m.cells,
         m.ent2,
         m.nentr,
         m.detr_cap,
@@ -179,9 +182,11 @@ end
     kinks,
     H_min,
     dt2,
+    cells,
 )
     H_min, dt2, frazil = _val(H_min), _val(dt2), _val(frazil)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = typeof(H_min)
         eH = kink_width(kinks, :H)
@@ -195,7 +200,7 @@ end
             ) * tmask[i, j]
         nentr[i, j] = entr[i, j] + ent2[i, j] - detr[i, j]
         # First guess of the stepped H, then the excess over the cap.  The floor
-        # wins where the cap is below H_min, as in `_clamp_thickness_kernel!`.
+        # wins where the cap is below H_min, as in `_clamped_thickness`.
         # Masked cells may sit under a bed of -Inf, hence the `ifelse`.
         H_star = H_past[i, j] + (convH[i, j] + melt[i, j] - _at(frazil, i, j) + nentr[i, j]) * dt2
         H_top = smooth_max(
@@ -235,10 +240,12 @@ end
     l2,
     l3,
     kinks,
+    cells,
 )
     prefactor, max_detrainment, drho_floor, eos, l1, l2, l3 =
         _val(prefactor), _val(max_detrainment), _val(drho_floor), _val(eos), _val(l1), _val(l2), _val(l3)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = typeof(prefactor)
         drho_pos = smooth_max(kinks, drho_floor, drho[i, j], kink_width(kinks, :drho))
@@ -266,9 +273,11 @@ end
     coeff,
     drho_coeff,
     kinks,
+    cells,
 )
     coeff, drho_coeff = _val(coeff), _val(drho_coeff)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         FT = typeof(coeff)

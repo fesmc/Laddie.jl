@@ -49,10 +49,6 @@ mutable struct Cache{A<:AbstractMatrix,GamT,Conv2,Frz,PM,Gap}
     convective_instability::A
     "upwind advection term of the thickness equation (m s⁻¹)"
     convH::A
-    "thickness tendency of the current step (m s⁻¹)"
-    dHdt::A
-    "product `H * drho` read by the momentum equations (m)"
-    Hdrho::A
     "thickness of the pressure and Coriolis terms of the momentum equations under `FBRK3Integrator`, a blend of the stage levels (m)"
     Hfb::A
     "relaxation rate toward ambient under `RelaxToAmbientConvection` (a field), else an unused scalar"

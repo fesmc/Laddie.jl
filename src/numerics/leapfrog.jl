@@ -1,15 +1,29 @@
-# Robert-Asselin time filter applied to one leapfrog level.
+# Robert-Asselin time filter of the present level of H, U, V, T and S, in one pass.
 @kernel function _robert_asselin_kernel!(
-    present,
-    @Const(past),
-    @Const(future),
-    @Const(mask),
+    H, @Const(H_past), @Const(H_future),
+    U, @Const(U_past), @Const(U_future),
+    V, @Const(V_past), @Const(V_future),
+    T, @Const(T_past), @Const(T_future),
+    S, @Const(S_past), @Const(S_future),
+    @Const(tmask),
+    @Const(umask),
+    @Const(vmask),
     nu,
+    cells,
 )
     nu = _val(nu)
-    i, j = @index(Global, NTuple)
-    @inbounds present[i, j] +=
-        nu / 2 * (past[i, j] + future[i, j] - 2 * present[i, j]) * mask[i, j]
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
+    _robert_asselin!(H, H_past, H_future, tmask, nu, i, j)
+    _robert_asselin!(U, U_past, U_future, umask, nu, i, j)
+    _robert_asselin!(V, V_past, V_future, vmask, nu, i, j)
+    _robert_asselin!(T, T_past, T_future, tmask, nu, i, j)
+    _robert_asselin!(S, S_past, S_future, tmask, nu, i, j)
+end
+
+@inline function _robert_asselin!(present, past, future, mask, nu, i, j)
+    @inbounds present[i, j] += nu / 2 * (past[i, j] + future[i, j] - 2 * present[i, j]) * mask[i, j]
+    return
 end
 
 # ==================================================================
@@ -30,6 +44,7 @@ function convective_relaxation!(m, cs::RelaxToAmbientConvection)
     # `convection!(m, ::RelaxToAmbientConvection)`.
     launch!(
         _relax_conv2_kernel!,
+        m.cells,
         m.conv2,
         m.drho,
         m.imask,
@@ -44,50 +59,18 @@ end
     @Const(imask),
     @Const(H),
     convection_time,
+    cells,
 )
     convection_time = _val(convection_time)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds conv2[i, j] = (drho[i, j] < 0) * imask[i, j] * H[i, j] / convection_time
 end
 
-# The per-step elementwise updates below are kernels rather than broadcasts: on
-# the CPU a broadcast runs on the main thread only, both costing its own time
-# serially and pulling the arrays the threaded kernels just wrote across cores.
-@kernel function _integration_terms_kernel!(
-    dHdt,
-    Hdrho,
-    @Const(H_future),
-    @Const(H_past),
-    @Const(H),
-    @Const(drho),
-    span,
-)
-    span = _val(span)
-    i, j = @index(Global, NTuple)
-    @inbounds begin
-        dHdt[i, j] = (H_future[i, j] - H_past[i, j]) / span
-        Hdrho[i, j] = H[i, j] * drho[i, j]
-    end
-end
-
-# `H` is the thickness of the pressure and Coriolis terms (`H.present` in the leapfrog,
-# the blend `Hfb` in FB-RK3), and dH/dt is taken over `span`.  The leapfrog passes
+# The thickness tendency over `span`, read by the advective forms.  The leapfrog passes
 # 2·dt, as LADDIE v1 (`prepare_integrate`), also in the bootstrap step, whose levels are
 # only dt apart (devnotes/open-questions/restart-step-sizing.md).
-function precompute_integration_terms!(m, H, span)
-    launch!(
-        _integration_terms_kernel!,
-        m.dHdt,
-        m.Hdrho,
-        m.H.future,
-        m.H.past,
-        H,
-        m.drho,
-        span,
-    )
-    convective_relaxation!(m, m.convection)
-    return
-end
+@inline _dHdt(H_past, H_future, i, j, span) = @inbounds (H_future[i, j] - H_past[i, j]) / span
 
 # `LeakyGapsBC`: the drag coefficient of a face, scaled by the mean mélange cover of its
 # two cells (`gap_drag`: α in gap cells, 1 elsewhere).  Under any other gap condition
@@ -95,6 +78,7 @@ end
 @inline _face_drag(C_d, ::Number, i, j, i2, j2) = C_d
 @inline _face_drag(C_d, f::AbstractArray, i, j, i2, j2) = @inbounds C_d * (f[i, j] + f[i2, j2]) / 2
 
+# The thickness step, then its clamp (`_clamped_thickness`), in one pass.
 @kernel function _step_thickness_kernel!(
     out,
     @Const(H0),
@@ -103,19 +87,45 @@ end
     @Const(nentr),
     @Const(detr_cap),
     @Const(tmask),
+    @Const(z_draft),
+    @Const(z_bed),
     frazil,
+    max_layer_thickness,
+    H_min,
     dt,
+    cells,
 )
-    dt, frazil = _val(dt), _val(frazil)
-    i, j = @index(Global, NTuple)
-    @inbounds out[i, j] = ifelse(
-        iszero(tmask[i, j]),
-        H0[i, j],
-        _unclamped_thickness(H0, convH, melt, nentr, detr_cap, frazil, i, j, dt),
-    )
+    dt, frazil, H_min = _val(dt), _val(frazil), _val(H_min)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
+    @inbounds begin
+        H = ifelse(
+            iszero(tmask[i, j]),
+            H0[i, j],
+            _unclamped_thickness(H0, convH, melt, nentr, detr_cap, frazil, i, j, dt),
+        )
+        out[i, j] = _clamped_thickness(max_layer_thickness, H, z_draft[i, j], z_bed[i, j], tmask[i, j], H_min)
+    end
 end
 
-# The thickness the thickness step forms before `_clamp_thickness!`, the `H*` of the
+# The upper bound of `max_layer_thickness` (see `cap_layer_thickness`), then the
+# H_min floor.  Both are enforced before the step, by `detr_cap` and `ent2`
+# (`step_entrainment!`), so this is a safety net: it binds only where the first guess
+# there misses the stepped H — in the bootstrap step, which spans dt rather than the
+# 2·dt both are computed for, and by rounding.  Under `FluxTracerForm` the tracer step
+# accounts for what it moves (`tracer_update`).
+#
+# The H_min floor must respect the domain mask: inactive cells hold H = 0.  A non-zero
+# H outside the domain would leak into the interior, because the face averages of the
+# Laplacian stencils (`_face_avg`) divide the *sum* over a cell pair by the number of
+# active cells in it, biasing the diffusion of every boundary cell.
+@inline function _clamped_thickness(max_layer_thickness, H, z_draft, z_bed, tmask, H_min)
+    # ExactKinks: the stepped H sits on its bounds; see `SmoothKinks`.
+    H_capped = cap_layer_thickness(max_layer_thickness, ExactKinks(), H, z_draft, z_bed, tmask)
+    return max(H_capped, H_min) * tmask
+end
+
+# The thickness the thickness step forms before `_clamped_thickness`, the `H*` of the
 # flux forms (see `FluxTracerForm`, `FluxMomentumForm`).
 @inline _unclamped_thickness(H_past, convH, melt, nentr, detr_cap, frazil, i, j, dt) =
     @inbounds H_past[i, j] + (convH[i, j] + melt[i, j] + nentr[i, j] - detr_cap[i, j] - _at(frazil, i, j)) * dt
@@ -217,8 +227,6 @@ _or_zero(::Nothing, FT) = zero(FT)
     out,
     @Const(Up),
     @Const(U1),
-    @Const(dHdt),
-    @Const(Hdrho),
     @Const(H1),
     @Const(drho),
     @Const(dzdx),
@@ -247,12 +255,16 @@ _or_zero(::Nothing, FT) = zero(FT)
     drho_w,
     dx,
     dt,
+    dHdt_span,
     kinks,
     momentum_form,
+    cells,
 )
     g, C_d, pgf_w, drho_w, dx, dt = _val(g), _val(C_d), _val(pgf_w), _val(drho_w), _val(dx), _val(dt)
+    dHdt_span = _val(dHdt_span)
     frazil = _val(frazil)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         FT = typeof(g)
@@ -260,11 +272,14 @@ _or_zero(::Nothing, FT) = zero(FT)
         ip1 = i + 1
         jm1 = j - 1
         tmip = tmask[i, j] + tmask[ip1, j]
-        ip_dHdt = _safe_div(dHdt[i, j] + dHdt[ip1, j], tmip)
+        ip_dHdt = _safe_div(
+            _dHdt(H_past, H_future, i, j, dHdt_span) + _dHdt(H_past, H_future, ip1, j, dHdt_span),
+            tmip,
+        )
         ip_detr_cap = _safe_div(detr_cap[i, j] + detr_cap[ip1, j], tmip)
         ip_frazil = _safe_div(_at(frazil, i, j) + _at(frazil, ip1, j), tmip)
-        ip_H_drho = _safe_div(Hdrho[i, j] + Hdrho[ip1, j], tmip)
-        ip_H_dzdx = _safe_div(Hdrho[i, j] * dzdx[i, j] + Hdrho[ip1, j] * dzdx[ip1, j], tmip)
+        ip_H_drho = _safe_div(H1[i, j] * drho[i, j] + H1[ip1, j] * drho[ip1, j], tmip)
+        ip_H_dzdx = _safe_div(H1[i, j] * drho[i, j] * dzdx[i, j] + H1[ip1, j] * drho[ip1, j] * dzdx[ip1, j], tmip)
         ip_H = _safe_div(H1[i, j] + H1[ip1, j], tmip)
         Vjm = _face_avg(V1, vmask, i, j, i, jm1)
         Vjm_ip = _face_avg_ring0(V1, vmask, ip1, j, 0, -1)
@@ -305,8 +320,6 @@ end
     out,
     @Const(Vp),
     @Const(V1),
-    @Const(dHdt),
-    @Const(Hdrho),
     @Const(H1),
     @Const(drho),
     @Const(dzdy),
@@ -335,12 +348,16 @@ end
     drho_w,
     dy,
     dt,
+    dHdt_span,
     kinks,
     momentum_form,
+    cells,
 )
     g, C_d, pgf_w, drho_w, dy, dt = _val(g), _val(C_d), _val(pgf_w), _val(drho_w), _val(dy), _val(dt)
+    dHdt_span = _val(dHdt_span)
     frazil = _val(frazil)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         FT = typeof(g)
@@ -348,11 +365,14 @@ end
         jp1 = j + 1
         im1 = i - 1
         tmjp = tmask[i, j] + tmask[i, jp1]
-        jp_dHdt = _safe_div(dHdt[i, j] + dHdt[i, jp1], tmjp)
+        jp_dHdt = _safe_div(
+            _dHdt(H_past, H_future, i, j, dHdt_span) + _dHdt(H_past, H_future, i, jp1, dHdt_span),
+            tmjp,
+        )
         jp_detr_cap = _safe_div(detr_cap[i, j] + detr_cap[i, jp1], tmjp)
         jp_frazil = _safe_div(_at(frazil, i, j) + _at(frazil, i, jp1), tmjp)
-        jp_H_drho = _safe_div(Hdrho[i, j] + Hdrho[i, jp1], tmjp)
-        jp_H_dzdy = _safe_div(Hdrho[i, j] * dzdy[i, j] + Hdrho[i, jp1] * dzdy[i, jp1], tmjp)
+        jp_H_drho = _safe_div(H1[i, j] * drho[i, j] + H1[i, jp1] * drho[i, jp1], tmjp)
+        jp_H_dzdy = _safe_div(H1[i, j] * drho[i, j] * dzdy[i, j] + H1[i, jp1] * drho[i, jp1] * dzdy[i, jp1], tmjp)
         jp_H = _safe_div(H1[i, j] + H1[i, jp1], tmjp)
         Uim = _face_avg(U1, umask, i, j, im1, j)
         Uim_jp = _face_avg_ring0(U1, umask, i, jp1, -1, 0)
@@ -444,6 +464,7 @@ outflow_rate!(m, ::AdvectiveTracerForm) = nothing
 function outflow_rate!(m, ::FluxTracerForm)
     launch_interior!(
         _outflow_rate_kernel!,
+        m.cells,
         m.Hq,
         m.H.present,
         m.U.present,
@@ -457,9 +478,10 @@ function outflow_rate!(m, ::FluxTracerForm)
     return
 end
 
-@kernel function _outflow_rate_kernel!(out, @Const(H), @Const(U), @Const(V), @Const(umask), @Const(vmask), dx, dy, kinks)
+@kernel function _outflow_rate_kernel!(out, @Const(H), @Const(U), @Const(V), @Const(umask), @Const(vmask), dx, dy, kinks, cells)
     dx, dy = _val(dx), _val(dy)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         eu = kink_width(kinks, :u)
@@ -475,7 +497,6 @@ end
     out,
     @Const(T_past),
     @Const(T_present),
-    @Const(dHdt),
     @Const(cT),
     @Const(nentr),
     @Const(detr_cap),
@@ -497,13 +518,16 @@ end
     L,
     c_p,
     dt,
+    dHdt_span,
+    cells,
 )
-    gamT, K_h, conv2, dt = _val(gamT), _val(K_h), _val(conv2), _val(dt)
+    gamT, K_h, conv2, dt, dHdt_span = _val(gamT), _val(K_h), _val(conv2), _val(dt), _val(dHdt_span)
     frazil, L, c_p = _val(frazil), _val(L), _val(c_p)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         rhs =
-            thickness_tendency(tracer_form, T_present[i, j], dHdt[i, j]) + # thickness-tendency correction
+            thickness_tendency(tracer_form, T_present[i, j], _dHdt(H_past, H_future, i, j, dHdt_span)) + # thickness-tendency correction
             cT[i, j] +                                      # horizontal advection
             nentr[i, j] * Ta[i, j] +                        # entrainment of ambient water at Ta
             -detr_cap[i, j] * T_present[i, j] +             # cap detrainment of layer water at T
@@ -528,7 +552,6 @@ end
     out,
     @Const(S_past),
     @Const(S_present),
-    @Const(dHdt),
     @Const(cS),
     @Const(nentr),
     @Const(detr_cap),
@@ -546,12 +569,15 @@ end
     conv2,
     frazil,
     dt,
+    dHdt_span,
+    cells,
 )
-    K_h, conv2, frazil, dt = _val(K_h), _val(conv2), _val(frazil), _val(dt)
-    i, j = @index(Global, NTuple)
+    K_h, conv2, frazil, dt, dHdt_span = _val(K_h), _val(conv2), _val(frazil), _val(dt), _val(dHdt_span)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         rhs =
-            thickness_tendency(tracer_form, S_present[i, j], dHdt[i, j]) + # thickness-tendency correction
+            thickness_tendency(tracer_form, S_present[i, j], _dHdt(H_past, H_future, i, j, dHdt_span)) + # thickness-tendency correction
             cS[i, j] +                                      # horizontal advection
             nentr[i, j] * Sa[i, j] +                        # entrainment of ambient water at Sa
             -detr_cap[i, j] * S_present[i, j] +             # cap detrainment of layer water at S
@@ -570,6 +596,7 @@ end
 function step_thickness!(m, dt)
     launch!(
         _step_thickness_kernel!,
+        m.cells,
         m.H.future,
         m.H.past,
         m.convH,
@@ -577,118 +604,71 @@ function step_thickness!(m, dt)
         m.nentr,
         m.detr_cap,
         m.tmask,
+        m.z_draft,
+        m.z_bed,
         m.frazil,
+        m.params.max_layer_thickness,
+        m.H_min,
         dt,
     )
     return
 end
-# `H` is the thickness of the pressure and Coriolis terms (see `precompute_integration_terms!`).
-step_u_momentum!(m, dt, H = m.H.present) = _step_momentum!(m, m.U, dt, H)
-step_v_momentum!(m, dt, H = m.H.present) = _step_momentum!(m, m.V, dt, H)
+# `H` is the thickness of the pressure and Coriolis terms (`H.present` in the leapfrog, the
+# blend `Hfb` in FB-RK3), and the thickness tendency is taken over `dHdt_span` (`_dHdt`).
+step_u_momentum!(m, dt, H = m.H.present, dHdt_span = dt) = _step_momentum!(m, m.U, dt, H, dHdt_span)
+step_v_momentum!(m, dt, H = m.H.present, dHdt_span = dt) = _step_momentum!(m, m.V, dt, H, dHdt_span)
 
 # The momentum step of the component `q`, U or V (`_uv`).
-function _step_momentum!(m, q, dt, H)
+function _step_momentum!(m, q, dt, H, dHdt_span)
     c = _uv(m, q)
     # Laplacian first: NonlinearLateralViscosity uses `adv` as scratch.
     c.laplace(m)
     outflow = momentum_outflow(m)
     c.advect(m, outflow)
     level = closure_level(m.params.integrator)
-    launch_interior!(c.step, q.future, q.past, q.present, m.dHdt, m.Hdrho, H, m.drho, c.slope,
+    launch_interior!(c.step, m.cells, q.future, q.past, q.present, H, m.drho, c.slope,
                      c.partner.present, m.detr, m.detr_cap, m.adv, m.lap, m.tmask, c.mask, c.partner_mask, c.f,
                      closure_field(q, level), closure_field(c.partner, level), m.H.past, m.H.future, m.convH,
                      m.melt, m.nentr, _or_zero(outflow, m.FT), m.frazil, m.gap_drag, m.g, m.C_d,
                      front_pgf_weight(m.front_pressure, m.g), front_drho_weight(m.front_pressure, m.g), c.d, dt,
-                     m.params.kinks, m.params.momentum_form)
+                     dHdt_span, m.params.kinks, m.params.momentum_form)
     return
 end
 
 # The transport terms of a tracer `q`: the advection of its content H·q into `adv`, the
 # Laplacian of its past level into `lap`, and the outflow rate into `Hq`.
 function _tracer_transport!(m, q)
-    launch!(_product_kernel!, m.Hq, m.H.present, q.present)
+    launch!(_product_kernel!, m.cells, m.Hq, m.H.present, q.present)
     upwind_advection_T(m.adv, m, m.Hq)
     laplace_T(m.lap, m, q.past)
     outflow_rate!(m, m.params.tracer_form)
     return
 end
 
-function step_temperature!(m, dt)
+function step_temperature!(m, dt, dHdt_span = dt)
     _tracer_transport!(m, m.T)
     H, T = m.H, m.T
     gamT = first(_exchange_velocities(m))
-    launch!(_step_temperature_kernel!, T.future, T.past, T.present, m.dHdt, m.adv, m.nentr, m.detr_cap, m.Ta,
+    launch!(_step_temperature_kernel!, m.cells, T.future, T.past, T.present, m.adv, m.nentr, m.detr_cap, m.Ta,
             m.melt, m.Tb, m.lap, H.present, H.past, H.future, m.convH, m.Hq, m.tmask, m.params.tracer_form,
-            gamT, m.K_h, m.conv2, m.frazil, m.L, m.c_p, dt)
+            gamT, m.K_h, m.conv2, m.frazil, m.L, m.c_p, dt, dHdt_span)
     return
 end
 
-function step_salinity!(m, dt)
+function step_salinity!(m, dt, dHdt_span = dt)
     _tracer_transport!(m, m.S)
     H, S = m.H, m.S
-    launch!(_step_salinity_kernel!, S.future, S.past, S.present, m.dHdt, m.adv, m.nentr, m.detr_cap, m.Sa,
+    launch!(_step_salinity_kernel!, m.cells, S.future, S.past, S.present, m.adv, m.nentr, m.detr_cap, m.Sa,
             m.lap, H.present, H.past, H.future, m.convH, m.melt, m.Hq, m.tmask, m.params.tracer_form,
-            m.K_h, m.conv2, m.frazil, dt)
+            m.K_h, m.conv2, m.frazil, dt, dHdt_span)
     return
 end
 
-# The upper bound of `max_layer_thickness` (see `cap_layer_thickness`), then the
-# H_min floor, in one pass.  Both are enforced before the step, by `detr_cap` and
-# `ent2` (`step_entrainment!`), so this is a safety net: it binds only where the
-# first guess there misses the stepped H — in the bootstrap step, which spans dt
-# rather than the 2·dt both are computed for, and by rounding.  Under
-# `FluxTracerForm` the tracer step accounts for what it moves (`tracer_update`).
-function _clamp_thickness!(m)
-    launch!(
-        _clamp_thickness_kernel!,
-        m.H.future,
-        m.z_draft,
-        m.z_bed,
-        m.tmask,
-        m.params.max_layer_thickness,
-        m.H_min,
-    )
-    return
-end
-
-@kernel function _clamp_thickness_kernel!(
-    H,
-    @Const(z_draft),
-    @Const(z_bed),
-    @Const(tmask),
-    max_layer_thickness,
-    H_min,
-)
-    H_min = _val(H_min)
-    i, j = @index(Global, NTuple)
-    @inbounds begin
-        H[i, j] = cap_layer_thickness(
-            max_layer_thickness,
-            ExactKinks(),   # the stepped H sits on its bounds; see `SmoothKinks`
-            H[i, j],
-            z_draft[i, j],
-            z_bed[i, j],
-            tmask[i, j],
-        )
-        # The H_min floor must respect the domain mask: inactive cells hold H = 0.
-        # A non-zero H outside the domain would leak into the interior, because
-        # the face averages of the Laplacian stencils (`_face_avg`) divide the
-        # *sum* over a cell pair by the number of active cells in it, biasing the
-        # diffusion of every boundary cell.
-        H[i, j] = max(H[i, j], H_min) * tmask[i, j]
-    end
-end
-
-# Tracer bounds inside the domain only; see `leapfrog_step!`.
-# `quantity` is `Val(:T)` or `Val(:S)`, the ε of `SmoothKinks` it takes.
-@kernel function _nan_on_shelf_kernel!(flag, @Const(arr), @Const(tmask))
-    i, j = @index(Global, NTuple)
-    @inbounds flag[i, j] = isnan(arr[i, j]) & (tmask[i, j] > 0)
-end
-
+# A NaN on the shelf: one reduction over the whole domain, which reads no scratch
+# array, so it holds whichever cells the kernels visit.
 function _check_nans_shelf!(m, varname, arr, clock)
-    launch!(_nan_on_shelf_kernel!, m.diag, arr, m.tmask)
-    any(>(0), m.diag) && error(
+    nan_on_shelf = mapreduce((a, t) -> isnan(a) & (t > 0), |, arr, m.tmask)
+    nan_on_shelf && error(
         "NaN in $varname at t = $(round(_t_days(clock, m), digits=4)) days " *
         "(iteration $(clock.iteration))",
     )
@@ -697,20 +677,21 @@ end
 
 # One leapfrog integration of `m` over `nsteps × dt`: `nsteps = 2` is the centred
 # step, `nsteps = 1` the first-order bootstrap.  dH/dt keeps the base `dt` (see
-# `precompute_integration_terms!`).  Keywords as `_step_fields!`.
+# `_dHdt`).  Keywords as `_step_fields!`.
 leapfrog_step!(m, dt, nsteps; kwargs...) = _step_fields!(m, nsteps * dt, dt + dt, nothing; kwargs...)
 
 # The thickness of the pressure and Coriolis terms: `H.present`, or the blend
 # a·H_future + (1 − a − b)·H_present + b·H_past of FB-RK3 written into `m.Hfb`.
 _momentum_thickness!(m, ::Nothing) = m.H.present
 function _momentum_thickness!(m, (a, b)::Tuple)
-    launch!(_blend_kernel!, m.Hfb, m.H.future, m.H.present, m.H.past, a, b)
+    launch!(_blend_kernel!, m.cells, m.Hfb, m.H.future, m.H.present, m.H.past, a, b)
     return m.Hfb
 end
 
-@kernel function _blend_kernel!(out, @Const(H_future), @Const(H_present), @Const(H_past), a, b)
+@kernel function _blend_kernel!(out, @Const(H_future), @Const(H_present), @Const(H_past), a, b, cells)
     a, b = _val(a), _val(b)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = a * H_future[i, j] + (one(a) - a - b) * H_present[i, j] + b * H_past[i, j]
 end
 
@@ -722,26 +703,25 @@ end
 # error reports the time of `clock`.
 function _step_fields!(m, span, dHdt_span, blend; check_nans = false, clock = nothing)
     step_thickness!(m, span)
-    _clamp_thickness!(m)
     H = _momentum_thickness!(m, blend)
-    precompute_integration_terms!(m, H, dHdt_span)
+    convective_relaxation!(m, m.convection)
     check_nans && _check_nans_shelf!(m, "H", m.H.future, clock)
 
     # Both momentum components are stepped before the limiter, because it caps the
     # speed and so needs U and V together (see `clamp_velocities!`).
-    step_u_momentum!(m, span, H)
-    step_v_momentum!(m, span, H)
+    step_u_momentum!(m, span, H, dHdt_span)
+    step_v_momentum!(m, span, H, dHdt_span)
     clip_front_inflow!(m, m.boundary.open_ocean)
     clamp_velocities!(m)
     check_nans && _check_nans_shelf!(m, "U", m.U.future, clock)
     check_nans && _check_nans_shelf!(m, "V", m.V.future, clock)
 
     # Tracer bounds (`Params.tracer_bounds`, see `AbstractTracerBounds`).
-    step_temperature!(m, span)
+    step_temperature!(m, span, dHdt_span)
     apply_tracer_bounds!(m, m.T.future, Val(:T))
     check_nans && _check_nans_shelf!(m, "T", m.T.future, clock)
 
-    step_salinity!(m, span)
+    step_salinity!(m, span, dHdt_span)
     _gap_surface!(m, m.gap_heat, span)
     apply_tracer_bounds!(m, m.S.future, Val(:S))
     check_nans && _check_nans_shelf!(m, "S", m.S.future, clock)
@@ -796,17 +776,20 @@ function _step_model!(m, integrator::LeapfrogIntegrator, dt; kwargs...)
 end
 
 function apply_robert_asselin_filter!(m, nu)
-    for (var, mask) in
-        ((m.H, m.tmask), (m.U, m.umask), (m.V, m.vmask), (m.T, m.tmask), (m.S, m.tmask))
-        launch!(
-            _robert_asselin_kernel!,
-            var.present,
-            var.past,
-            var.future,
-            mask,
-            nu,
-        )
-    end
+    H, U, V, T, S = m.H, m.U, m.V, m.T, m.S
+    launch!(
+        _robert_asselin_kernel!,
+        m.cells,
+        H.present, H.past, H.future,
+        U.present, U.past, U.future,
+        V.present, V.past, V.future,
+        T.present, T.past, T.future,
+        S.present, S.past, S.future,
+        m.tmask,
+        m.umask,
+        m.vmask,
+        nu,
+    )
     # Refresh density and convection on the filtered level, as LADDIE v1
     # does.  The next `advance_leapfrog!` recomputes both on the rotated level, but
     # this call is not redundant: under ResetToAmbientConvection it resets the filtered T/S,
@@ -840,9 +823,10 @@ end
     ifelse(spd > v_cut, v_cut / ifelse(spd > v_cut, spd, one(spd)), one(spd))
 @inline _cap_factor(k::SmoothKinks, spd, v_cut, ε) = v_cut / smooth_max(k, spd, v_cut, ε)
 
-@kernel function _speed_scale_kernel!(sU, sV, @Const(U), @Const(V), v_cut, kinks)
+@kernel function _speed_scale_kernel!(sU, sV, @Const(U), @Const(V), v_cut, kinks, cells)
     v_cut = _val(v_cut)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     FT = typeof(v_cut)
     @inbounds begin
@@ -860,8 +844,9 @@ end
     end
 end
 
-@kernel function _apply_scale_kernel!(U, V, @Const(sU), @Const(sV))
-    i, j = @index(Global, NTuple)
+@kernel function _apply_scale_kernel!(U, V, @Const(sU), @Const(sV), cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         U[i, j] = U[i, j] * sU[i, j]
         V[i, j] = V[i, j] * sV[i, j]
@@ -884,6 +869,7 @@ function clamp_velocities!(m)
     scaleU, scaleV = m.adv, m.lap
     launch_interior!(
         _speed_scale_kernel!,
+        m.cells,
         scaleU,
         scaleV,
         m.U.future,
@@ -891,6 +877,6 @@ function clamp_velocities!(m)
         m.v_cut,
         m.params.kinks,
     )
-    launch!(_apply_scale_kernel!, m.U.future, m.V.future, scaleU, scaleV)
+    launch!(_apply_scale_kernel!, m.cells, m.U.future, m.V.future, scaleU, scaleV)
     return
 end

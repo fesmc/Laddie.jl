@@ -59,9 +59,11 @@ end
     dy,
     Nx,
     Ny,
+    cells,
 )
     g, dx, dy = _val(g), _val(dx), _val(dy)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         u = (U[i, j] + U[_xm1(i, Nx), j]) / 2
         v = (V[i, j] + V[i, _ym1(j, Ny)]) / 2
@@ -69,10 +71,13 @@ end
     end
 end
 
+# Dense on every model: the reductions that follow read the whole of `diag`, which other
+# diagnostics fill outside the cells of an `ActiveCells` map.
 function _launch_tpoint_diag!(kernel!, m)
     nx, ny = size(m.diag)
     launch!(
         kernel!,
+        DenseCells(),
         m.diag,
         m.U.present,
         m.V.present,

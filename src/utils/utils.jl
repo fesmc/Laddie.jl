@@ -106,14 +106,16 @@ _float64(x) = Float64(_primal(x))
 @inline _val(x) = x
 
 # Elementwise product `out = a·b`.
-@kernel function _product_kernel!(out, @Const(a), @Const(b))
-    i, j = @index(Global, NTuple)
+@kernel function _product_kernel!(out, @Const(a), @Const(b), cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = a[i, j] * b[i, j]
 end
 
 # `out = a` everywhere.
-@kernel function _copy_kernel!(out, @Const(a))
-    i, j = @index(Global, NTuple)
+@kernel function _copy_kernel!(out, @Const(a), cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = a[i, j]
 end
 

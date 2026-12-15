@@ -5,12 +5,12 @@
 # coefficient.  The model is built at the element type of `x`, so `Dual` inputs
 # propagate through the grid, the state and the parameters alike.
 function ad_melt(x; time_stepper = FixedTimeStepper(), output = OutputConfig(), kinks = ExactKinks(),
-                 schemes = (;), isomipcond = :warm, supercooling = 0.0)
+                 schemes = (;), isomipcond = :warm, supercooling = 0.0, cells = AutoCells())
     T = eltype(x)
     params = Params(; FT = T, C_d = x[1], melting = FixedGamTMelting(x[2]),
                     entrainment = GasparEntrainment(x[3]), kinks, schemes...)
     sim = build_isomip(CPU(); FT = T, nx = 20, ny = 10, isomipcond, params,
-                       time_stepper, output)
+                       time_stepper, output, cells)
     iszero(supercooling) || supercool!(sim.model, T(supercooling))
     run!(sim; days = 2.0, verbose = false)
     return sim.model.melt
@@ -44,6 +44,15 @@ ad_gradient(f) = ForwardDiff.gradient(f, AD_X0, AD_CFG, Val(false))
         fd = (ad_melt_loss(x0 .+ e) - ad_melt_loss(x0 .- e)) / 2h
         @test g[k] ≈ fd rtol = 1e-5
     end
+end
+
+# The kernels launched over an `ActiveCells` map compute what the dense ones do on it, so
+# the gradient is the dense one, bit for bit.
+@testset "ForwardDiff through an ActiveCells map equals dense" begin
+    g_dense = ad_gradient(x -> ad_melt_loss(x; cells = DenseCells()))
+    g_mapped = ad_gradient(x -> ad_melt_loss(x; cells = ActiveCells()))
+    @test all(isfinite, g_mapped)
+    @test g_mapped == g_dense
 end
 
 # Non-default schemes, each in its own run: a gradient test per scheme (AGENTS.md).

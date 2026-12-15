@@ -69,8 +69,9 @@ inflow_weight(::OutflowOnlyOpenOceanBC, FT) = inflow_weight(NoInflowOpenOceanBC(
 # side) and 0 at every other face, which is left untouched.
 @inline _outward_only(kinks, u, n, ε) = ifelse(iszero(n), u, n * _smax0(kinks, n * u, ε))
 
-@kernel function _front_valve_kernel!(U, V, @Const(umask), @Const(vmask), @Const(tmask), kinks)
-    i0, j0 = @index(Global, NTuple)
+@kernel function _front_valve_kernel!(U, V, @Const(umask), @Const(vmask), @Const(tmask), kinks, cells)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     ε = kink_width(kinks, :u)
     @inbounds begin
@@ -91,7 +92,7 @@ before the speed cap of `clamp_velocities!`, which keeps the sign.
 """
 clip_front_inflow!(m, ::AbstractOpenOceanBC) = nothing
 function clip_front_inflow!(m, ::OutflowOnlyOpenOceanBC)
-    launch_interior!(_front_valve_kernel!, m.U.future, m.V.future, m.umask, m.vmask, m.tmask, m.params.kinks)
+    launch_interior!(_front_valve_kernel!, m.cells, m.U.future, m.V.future, m.umask, m.vmask, m.tmask, m.params.kinks)
     return
 end
 

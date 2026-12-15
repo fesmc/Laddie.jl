@@ -21,6 +21,8 @@ function Laddie.launch!(kernel!, A::Matrix, args...)
     kernel!(backend, Laddie._workgroup(backend))(args...; ndrange = size(A))
     return nothing
 end
+# Since 2026-12-15 every kernel takes the cells it visits as its last argument.
+Laddie.launch!(kernel!, cells::Laddie.DenseCells, A::Matrix, args...) = Laddie.launch!(kernel!, A, args..., cells)
 
 sim = initial_sim(160, 80)
 RECORDING[] = true

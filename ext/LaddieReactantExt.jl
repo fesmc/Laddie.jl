@@ -85,8 +85,8 @@ function _launch_traced!(kernel!, ndrange, args)
     f === :kernel && _barrier!(args...)
     return nothing
 end
-Laddie.launch_range!(kernel!, ndrange, out::Reactant.AnyTracedRArray, args...) =
-    _launch_traced!(kernel!, ndrange, (out, args...))
+Laddie.launch_range!(kernel!, ndrange, cells, out::Reactant.AnyTracedRArray, args...) =
+    _launch_traced!(kernel!, ndrange, (out, args..., cells))
 
 # Reactant 0.2.286: `ReactantCUDAExt.Const{T,N,AS}` stores a `CuTracedArray`
 # without its `Size` parameter, so the field is abstract and every `@Const` read
@@ -177,6 +177,9 @@ Base.parent(a::HostArray) = a.data
 Laddie._host_array(::Type{<:Reactant.AbstractConcreteArray}, y::Array) = HostArray(y)
 Laddie._host_array(::Type{<:Reactant.AbstractConcreteArray}, y::HostArray) = y
 Laddie._host_array(::Type, y::HostArray) = parent(y)
+
+# Reactant runs dense (see `to_backend`), also when a map is rebuilt (`with_cells`).
+Laddie._cells_on(::Reactant.AbstractConcreteArray, cells) = Laddie.DenseCells()
 
 # Tracing leaves it untouched, as Reactant does for a `BitArray`, and the code that
 # rebuilds the results of a compiled program embeds the object instead of its elements.

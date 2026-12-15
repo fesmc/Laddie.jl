@@ -200,6 +200,10 @@ end
     @test occursin("2.0 … 8.0", sprint(show, PrescribedMelting(M)))
 end
 
+# The clamp of the thickness step (`Laddie._clamped_thickness`) on `H.future`.
+clamp_thickness!(m) = m.H.future .= Laddie._clamped_thickness.(
+    Ref(m.params.max_layer_thickness), m.H.future, m.z_draft, m.z_bed, m.tmask, m.H_min)
+
 @testset "AbsoluteMaxLayerThickness ignores bathymetry" begin
     @test AbsoluteMaxLayerThickness().H_max === 100.0
     @test Params(; max_layer_thickness = AbsoluteMaxLayerThickness()).max_layer_thickness.H_max === 100.0
@@ -212,7 +216,7 @@ end
     m = Model(grid; forcing = ISOMIPForcing(:warm; FT),
               params = Params(; FT, max_layer_thickness = AbsoluteMaxLayerThickness(50.0)))
     m.H.future .= FT(80.0) .* m.tmask
-    Laddie._clamp_thickness!(m)
+    clamp_thickness!(m)
     act = m.tmask .> 0
     @test all(m.H.future[act] .== 50)           # capped at H_max, not at 10 m
     @test all(m.H.future[.!act] .== 0)
@@ -232,7 +236,7 @@ end
     grid = Grid(mk, z_draft, 1000.0, 1000.0; z_bed, domain_cropping = NoDomainCropping())
     act = mk .== 3
     capped(mlt) = (m = Model(grid; forcing = ISOMIPForcing(:warm; FT), params = Params(; FT, max_layer_thickness = mlt));
-                   m.H.future .= FT(80.0) .* m.tmask; Laddie._clamp_thickness!(m); m.H.future)
+                   m.H.future .= FT(80.0) .* m.tmask; clamp_thickness!(m); m.H.future)
     thin = falses(size(mk)); thin[4:6, :] .= true
     H = capped(RelativeMaxLayerThickness(0.8))
     @test all(H[act .& thin] .≈ 1.6) && all(H[act .& .!thin] .≈ 8)

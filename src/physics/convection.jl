@@ -80,16 +80,17 @@ Applies in gap cells too, as LADDIE v2's floor does over its whole active domain
 """
 function convection!(m, cs::ClampDensityConvection)
     thr = cs.d_rho_min / m.rho0_seawater
-    launch!(_clamp_density_kernel!, m.convective_instability, m.drho, thr, m.params.kinks)
+    launch!(_clamp_density_kernel!, m.cells, m.convective_instability, m.drho, thr, m.params.kinks)
     return nothing
 end
 
 # The convection schemes are pointwise, and run as kernels rather than broadcasts so
 # that they are threaded on the CPU: they run twice per step (see
 # `apply_robert_asselin_filter!`).  Each reads the `drho` of the current T/S.
-@kernel function _clamp_density_kernel!(convective_instability, drho, thr, kinks)
+@kernel function _clamp_density_kernel!(convective_instability, drho, thr, kinks, cells)
     thr = _val(thr)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     FT = typeof(thr)
     @inbounds begin
         d = drho[i, j]
@@ -113,6 +114,7 @@ function convection!(m, cs::ResetToAmbientConvection)
     S_adj = cs.d_rho_min / (m.rho0_seawater * eos.beta)
     launch!(
         _reset_to_ambient_kernel!,
+        m.cells,
         m.convective_instability,
         m.T.present,
         m.S.present,
@@ -146,9 +148,11 @@ end
     thr,
     S_adj,
     eos,
+    cells,
 )
     thr, S_adj, eos = _val(thr), _val(S_adj), _val(eos)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     FT = typeof(thr)
     @inbounds begin
         d = drho[i, j]
@@ -174,11 +178,12 @@ tracer time step via `conv2`.
 Restricted to ice-covered cells (`imask`), as [`ResetToAmbientConvection`](@ref).
 """
 function convection!(m, ::RelaxToAmbientConvection)
-    launch!(_flag_unstable_ice_kernel!, m.convective_instability, m.drho, m.imask)
+    launch!(_flag_unstable_ice_kernel!, m.cells, m.convective_instability, m.drho, m.imask)
 end
 
-@kernel function _flag_unstable_ice_kernel!(convective_instability, @Const(drho), @Const(imask))
-    i, j = @index(Global, NTuple)
+@kernel function _flag_unstable_ice_kernel!(convective_instability, @Const(drho), @Const(imask), cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     FT = eltype(convective_instability)
     @inbounds convective_instability[i, j] =
         ifelse((drho[i, j] < 0) & (imask[i, j] > 0), one(FT), zero(FT))

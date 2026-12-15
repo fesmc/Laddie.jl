@@ -29,6 +29,7 @@ function ustar! end
 function ustar!(m)
     launch_interior!(
         _ustar_kernel!,
+        m.cells,
         m.ustar,
         closure_field(m.U, closure_level(m.params.integrator)),
         closure_field(m.V, closure_level(m.params.integrator)),
@@ -38,9 +39,10 @@ function ustar!(m)
     )
 end
 
-@kernel function _ustar_kernel!(ustar, @Const(U), @Const(V), @Const(tmask), C_d_top, u_tide)
+@kernel function _ustar_kernel!(ustar, @Const(U), @Const(V), @Const(tmask), C_d_top, u_tide, cells)
     C_d_top, u_tide = _val(C_d_top), _val(u_tide)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         FT = typeof(C_d_top)

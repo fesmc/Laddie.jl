@@ -78,13 +78,14 @@ apply_tracer_bounds!(m, ::NoTracerBounds, q, quantity) = nothing
 
 function apply_tracer_bounds!(m, bounds::TracerBounds, q, quantity)
     q_min, q_max = _tracer_range(bounds, quantity)
-    launch!(_clamp_tracer_kernel!, q, m.tmask, q_min, q_max, m.params.kinks, quantity)
+    launch!(_clamp_tracer_kernel!, m.cells, q, m.tmask, q_min, q_max, m.params.kinks, quantity)
     return nothing
 end
 
-@kernel function _clamp_tracer_kernel!(q, @Const(tmask), q_min, q_max, kinks, quantity)
+@kernel function _clamp_tracer_kernel!(q, @Const(tmask), q_min, q_max, kinks, quantity, cells)
     q_min, q_max = _val(q_min), _val(q_max)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds q[i, j] =
         ifelse(tmask[i, j] > 0, smooth_clamp(kinks, q[i, j], q_min, q_max, kink_width(kinks, quantity)), q[i, j])
 end

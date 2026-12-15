@@ -453,9 +453,10 @@ end
 @inline _sample(P, basin, i, j, lo, hi, a, FT) =
     a * _profile_level(P, basin, i, j, hi) + (one(FT) - a) * _profile_level(P, basin, i, j, lo)
 
-@kernel function _ambient_interp_kernel!(Ta, Sa, @Const(z_draft), @Const(H), @Const(Tz), @Const(Sz), basin, z0, dz, nz)
+@kernel function _ambient_interp_kernel!(Ta, Sa, @Const(z_draft), @Const(H), @Const(Tz), @Const(Sz), basin, z0, dz, nz, cells)
     z0, dz = _val(z0), _val(dz)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = typeof(z0)
         lo, hi, a = _depth_levels(z_draft, H, z0, dz, nz, i, j)
@@ -468,9 +469,11 @@ end
 # the weight `w` of the second, exact at w = 0 and w = 1.
 @kernel function _ambient_interp_ramp_kernel!(
     Ta, Sa, @Const(z_draft), @Const(H), @Const(Tz0), @Const(Sz0), @Const(Tz1), @Const(Sz1), basin, w, z0, dz, nz,
+    cells,
 )
     z0, dz, w = _val(z0), _val(dz), _val(w)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = typeof(w)
         lo, hi, a = _depth_levels(z_draft, H, z0, dz, nz, i, j)
@@ -493,12 +496,12 @@ ambient_fields!(m) = ambient_fields!(m, m.forcing.ocean)
 
 function ambient_fields!(m, o::RampedOceanForcing)
     from, to = o.from, o.to
-    launch!(_ambient_interp_ramp_kernel!, m.Ta, m.Sa, m.z_draft, m.H.present, from.Tz, from.Sz, to.Tz, to.Sz,
+    launch!(_ambient_interp_ramp_kernel!, m.cells, m.Ta, m.Sa, m.z_draft, m.H.present, from.Tz, from.Sz, to.Tz, to.Sz,
             _basin(from), o.weight[], from.z0, from.dz, length(from.z))
     return
 end
 
 function ambient_fields!(m, o::AbstractOceanForcing)
-    launch!(_ambient_interp_kernel!, m.Ta, m.Sa, m.z_draft, m.H.present, o.Tz, o.Sz, _basin(o), o.z0, o.dz, length(o.z))
+    launch!(_ambient_interp_kernel!, m.cells, m.Ta, m.Sa, m.z_draft, m.H.present, o.Tz, o.Sz, _basin(o), o.z0, o.dz, length(o.z))
     return
 end

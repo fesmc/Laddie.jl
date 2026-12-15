@@ -404,7 +404,7 @@ end
             T1, S1, H1 = copy(T), copy(S), copy(H)
             Laddie._gap_surface_kernel!(KernelAbstractions.CPU())(
                 T1, S1, H1, Ta, Sa, zeros(1, 5), tmask, imask, Q, 1.0, rho0, c_p, L, l1, l2, 0.0,
-                5.0, tau, eos, dt; ndrange = (1, 5))
+                5.0, tau, eos, dt, Laddie.DenseCells(); ndrange = (1, 5))
             (T1, S1, H1)
         end
         T1, S1, H1 = step()

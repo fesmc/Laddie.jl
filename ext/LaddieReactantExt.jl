@@ -85,8 +85,8 @@ function _launch_traced!(kernel!, ndrange, args)
     f === :kernel && _barrier!(args...)
     return nothing
 end
-Laddie.launch_range!(kernel!, ndrange, out::Reactant.AnyTracedRArray, args...) =
-    _launch_traced!(kernel!, ndrange, (out, args...))
+Laddie.launch_range!(kernel!, ndrange, cells, out::Reactant.AnyTracedRArray, args...) =
+    _launch_traced!(kernel!, ndrange, (out, args..., cells))
 
 # Reactant 0.2.286: `ReactantCUDAExt.Const{T,N,AS}` stores a `CuTracedArray`
 # without its `Size` parameter, so the field is abstract and every `@Const` read

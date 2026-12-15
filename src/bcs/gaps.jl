@@ -127,6 +127,7 @@ function _gap_surface!(m, ::AbstractArray, dt)
     gaps = m.boundary.gaps
     launch!(
         _gap_surface_kernel!,
+        m.cells,
         m.T.future,
         m.S.future,
         m.H.future,
@@ -154,10 +155,12 @@ end
 @kernel function _gap_surface_kernel!(
     T, S, H, @Const(Ta), @Const(Sa), @Const(z_draft), @Const(tmask), @Const(imask), @Const(Q),
     H_min, rho0, c_p, L, l1, l2, l3, S_ice, tau, eos, dt,
+    cells,
 )
     rho0, c_p, L, dt, H_min, tau = _val(rho0), _val(c_p), _val(L), _val(dt), _val(H_min), _val(tau)
     l1, l2, l3, S_ice, eos = _val(l1), _val(l2), _val(l3), _val(S_ice), _val(eos)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         FT = eltype(T)
         Ti, Si, Hi, z = T[i, j], S[i, j], H[i, j], z_draft[i, j]

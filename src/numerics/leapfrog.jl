@@ -5,9 +5,11 @@
     @Const(future),
     @Const(mask),
     nu,
+    cells,
 )
     nu = _val(nu)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds present[i, j] +=
         nu / 2 * (past[i, j] + future[i, j] - 2 * present[i, j]) * mask[i, j]
 end
@@ -30,6 +32,7 @@ function convective_relaxation!(m, cs::RelaxToAmbientConvection)
     # `convection!(m, ::RelaxToAmbientConvection)`.
     launch!(
         _relax_conv2_kernel!,
+        m.cells,
         m.conv2,
         m.drho,
         m.imask,
@@ -44,9 +47,11 @@ end
     @Const(imask),
     @Const(H),
     convection_time,
+    cells,
 )
     convection_time = _val(convection_time)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds conv2[i, j] = (drho[i, j] < 0) * imask[i, j] * H[i, j] / convection_time
 end
 
@@ -61,9 +66,11 @@ end
     @Const(H),
     @Const(drho),
     span,
+    cells,
 )
     span = _val(span)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         dHdt[i, j] = (H_future[i, j] - H_past[i, j]) / span
         Hdrho[i, j] = H[i, j] * drho[i, j]
@@ -77,6 +84,7 @@ end
 function precompute_integration_terms!(m, H, span)
     launch!(
         _integration_terms_kernel!,
+        m.cells,
         m.dHdt,
         m.Hdrho,
         m.H.future,
@@ -105,9 +113,11 @@ end
     @Const(tmask),
     frazil,
     dt,
+    cells,
 )
     dt, frazil = _val(dt), _val(frazil)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = ifelse(
         iszero(tmask[i, j]),
         H0[i, j],
@@ -249,10 +259,12 @@ _or_zero(::Nothing, FT) = zero(FT)
     dt,
     kinks,
     momentum_form,
+    cells,
 )
     g, C_d, pgf_w, drho_w, dx, dt = _val(g), _val(C_d), _val(pgf_w), _val(drho_w), _val(dx), _val(dt)
     frazil = _val(frazil)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         FT = typeof(g)
@@ -337,10 +349,12 @@ end
     dt,
     kinks,
     momentum_form,
+    cells,
 )
     g, C_d, pgf_w, drho_w, dy, dt = _val(g), _val(C_d), _val(pgf_w), _val(drho_w), _val(dy), _val(dt)
     frazil = _val(frazil)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         FT = typeof(g)
@@ -444,6 +458,7 @@ outflow_rate!(m, ::AdvectiveTracerForm) = nothing
 function outflow_rate!(m, ::FluxTracerForm)
     launch_interior!(
         _outflow_rate_kernel!,
+        m.cells,
         m.Hq,
         m.H.present,
         m.U.present,
@@ -457,9 +472,10 @@ function outflow_rate!(m, ::FluxTracerForm)
     return
 end
 
-@kernel function _outflow_rate_kernel!(out, @Const(H), @Const(U), @Const(V), @Const(umask), @Const(vmask), dx, dy, kinks)
+@kernel function _outflow_rate_kernel!(out, @Const(H), @Const(U), @Const(V), @Const(umask), @Const(vmask), dx, dy, kinks, cells)
     dx, dy = _val(dx), _val(dy)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         eu = kink_width(kinks, :u)
@@ -497,10 +513,12 @@ end
     L,
     c_p,
     dt,
+    cells,
 )
     gamT, K_h, conv2, dt = _val(gamT), _val(K_h), _val(conv2), _val(dt)
     frazil, L, c_p = _val(frazil), _val(L), _val(c_p)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         rhs =
             thickness_tendency(tracer_form, T_present[i, j], dHdt[i, j]) + # thickness-tendency correction
@@ -546,9 +564,11 @@ end
     conv2,
     frazil,
     dt,
+    cells,
 )
     K_h, conv2, frazil, dt = _val(K_h), _val(conv2), _val(frazil), _val(dt)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         rhs =
             thickness_tendency(tracer_form, S_present[i, j], dHdt[i, j]) + # thickness-tendency correction
@@ -570,6 +590,7 @@ end
 function step_thickness!(m, dt)
     launch!(
         _step_thickness_kernel!,
+        m.cells,
         m.H.future,
         m.H.past,
         m.convH,
@@ -594,7 +615,7 @@ function _step_momentum!(m, q, dt, H)
     outflow = momentum_outflow(m)
     c.advect(m, outflow)
     level = closure_level(m.params.integrator)
-    launch_interior!(c.step, q.future, q.past, q.present, m.dHdt, m.Hdrho, H, m.drho, c.slope,
+    launch_interior!(c.step, m.cells, q.future, q.past, q.present, m.dHdt, m.Hdrho, H, m.drho, c.slope,
                      c.partner.present, m.detr, m.detr_cap, m.adv, m.lap, m.tmask, c.mask, c.partner_mask, c.f,
                      closure_field(q, level), closure_field(c.partner, level), m.H.past, m.H.future, m.convH,
                      m.melt, m.nentr, _or_zero(outflow, m.FT), m.frazil, m.gap_drag, m.g, m.C_d,
@@ -606,7 +627,7 @@ end
 # The transport terms of a tracer `q`: the advection of its content H·q into `adv`, the
 # Laplacian of its past level into `lap`, and the outflow rate into `Hq`.
 function _tracer_transport!(m, q)
-    launch!(_product_kernel!, m.Hq, m.H.present, q.present)
+    launch!(_product_kernel!, m.cells, m.Hq, m.H.present, q.present)
     upwind_advection_T(m.adv, m, m.Hq)
     laplace_T(m.lap, m, q.past)
     outflow_rate!(m, m.params.tracer_form)
@@ -617,7 +638,7 @@ function step_temperature!(m, dt)
     _tracer_transport!(m, m.T)
     H, T = m.H, m.T
     gamT = first(_exchange_velocities(m))
-    launch!(_step_temperature_kernel!, T.future, T.past, T.present, m.dHdt, m.adv, m.nentr, m.detr_cap, m.Ta,
+    launch!(_step_temperature_kernel!, m.cells, T.future, T.past, T.present, m.dHdt, m.adv, m.nentr, m.detr_cap, m.Ta,
             m.melt, m.Tb, m.lap, H.present, H.past, H.future, m.convH, m.Hq, m.tmask, m.params.tracer_form,
             gamT, m.K_h, m.conv2, m.frazil, m.L, m.c_p, dt)
     return
@@ -626,7 +647,7 @@ end
 function step_salinity!(m, dt)
     _tracer_transport!(m, m.S)
     H, S = m.H, m.S
-    launch!(_step_salinity_kernel!, S.future, S.past, S.present, m.dHdt, m.adv, m.nentr, m.detr_cap, m.Sa,
+    launch!(_step_salinity_kernel!, m.cells, S.future, S.past, S.present, m.dHdt, m.adv, m.nentr, m.detr_cap, m.Sa,
             m.lap, H.present, H.past, H.future, m.convH, m.melt, m.Hq, m.tmask, m.params.tracer_form,
             m.K_h, m.conv2, m.frazil, dt)
     return
@@ -641,6 +662,7 @@ end
 function _clamp_thickness!(m)
     launch!(
         _clamp_thickness_kernel!,
+        m.cells,
         m.H.future,
         m.z_draft,
         m.z_bed,
@@ -658,9 +680,11 @@ end
     @Const(tmask),
     max_layer_thickness,
     H_min,
+    cells,
 )
     H_min = _val(H_min)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         H[i, j] = cap_layer_thickness(
             max_layer_thickness,
@@ -681,13 +705,14 @@ end
 
 # Tracer bounds inside the domain only; see `leapfrog_step!`.
 # `quantity` is `Val(:T)` or `Val(:S)`, the ε of `SmoothKinks` it takes.
-@kernel function _nan_on_shelf_kernel!(flag, @Const(arr), @Const(tmask))
-    i, j = @index(Global, NTuple)
+@kernel function _nan_on_shelf_kernel!(flag, @Const(arr), @Const(tmask), cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds flag[i, j] = isnan(arr[i, j]) & (tmask[i, j] > 0)
 end
 
 function _check_nans_shelf!(m, varname, arr, clock)
-    launch!(_nan_on_shelf_kernel!, m.diag, arr, m.tmask)
+    launch!(_nan_on_shelf_kernel!, m.cells, m.diag, arr, m.tmask)
     any(>(0), m.diag) && error(
         "NaN in $varname at t = $(round(_t_days(clock, m), digits=4)) days " *
         "(iteration $(clock.iteration))",
@@ -704,13 +729,14 @@ leapfrog_step!(m, dt, nsteps; kwargs...) = _step_fields!(m, nsteps * dt, dt + dt
 # a·H_future + (1 − a − b)·H_present + b·H_past of FB-RK3 written into `m.Hfb`.
 _momentum_thickness!(m, ::Nothing) = m.H.present
 function _momentum_thickness!(m, (a, b)::Tuple)
-    launch!(_blend_kernel!, m.Hfb, m.H.future, m.H.present, m.H.past, a, b)
+    launch!(_blend_kernel!, m.cells, m.Hfb, m.H.future, m.H.present, m.H.past, a, b)
     return m.Hfb
 end
 
-@kernel function _blend_kernel!(out, @Const(H_future), @Const(H_present), @Const(H_past), a, b)
+@kernel function _blend_kernel!(out, @Const(H_future), @Const(H_present), @Const(H_past), a, b, cells)
     a, b = _val(a), _val(b)
-    i, j = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = a * H_future[i, j] + (one(a) - a - b) * H_present[i, j] + b * H_past[i, j]
 end
 
@@ -800,6 +826,7 @@ function apply_robert_asselin_filter!(m, nu)
         ((m.H, m.tmask), (m.U, m.umask), (m.V, m.vmask), (m.T, m.tmask), (m.S, m.tmask))
         launch!(
             _robert_asselin_kernel!,
+            m.cells,
             var.present,
             var.past,
             var.future,
@@ -840,9 +867,10 @@ end
     ifelse(spd > v_cut, v_cut / ifelse(spd > v_cut, spd, one(spd)), one(spd))
 @inline _cap_factor(k::SmoothKinks, spd, v_cut, ε) = v_cut / smooth_max(k, spd, v_cut, ε)
 
-@kernel function _speed_scale_kernel!(sU, sV, @Const(U), @Const(V), v_cut, kinks)
+@kernel function _speed_scale_kernel!(sU, sV, @Const(U), @Const(V), v_cut, kinks, cells)
     v_cut = _val(v_cut)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     FT = typeof(v_cut)
     @inbounds begin
@@ -860,8 +888,9 @@ end
     end
 end
 
-@kernel function _apply_scale_kernel!(U, V, @Const(sU), @Const(sV))
-    i, j = @index(Global, NTuple)
+@kernel function _apply_scale_kernel!(U, V, @Const(sU), @Const(sV), cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds begin
         U[i, j] = U[i, j] * sU[i, j]
         V[i, j] = V[i, j] * sV[i, j]
@@ -884,6 +913,7 @@ function clamp_velocities!(m)
     scaleU, scaleV = m.adv, m.lap
     launch_interior!(
         _speed_scale_kernel!,
+        m.cells,
         scaleU,
         scaleV,
         m.U.future,
@@ -891,6 +921,6 @@ function clamp_velocities!(m)
         m.v_cut,
         m.params.kinks,
     )
-    launch!(_apply_scale_kernel!, m.U.future, m.V.future, scaleU, scaleV)
+    launch!(_apply_scale_kernel!, m.cells, m.U.future, m.V.future, scaleU, scaleV)
     return
 end

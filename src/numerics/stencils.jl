@@ -30,9 +30,11 @@ end
     @Const(tmask),
     dy2,
     dx2,
+    cells,
 )
     dy2, dx2 = _val(dy2), _val(dx2)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         jp1 = j + 1
@@ -70,9 +72,11 @@ end
     dx,
     dy,
     kinks,
+    cells,
 )
     inflow, dx, dy = _val(inflow), _val(dx), _val(dy)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         jp1 = j + 1
@@ -120,9 +124,11 @@ end
     dx,
     dy,
     kinks,
+    cells,
 )
     slip_gl, slip_land, dx, dy = _val(slip_gl), _val(slip_land), _val(dx), _val(dy)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         jp1 = j + 1
@@ -184,9 +190,11 @@ end
     dx,
     dy,
     kinks,
+    cells,
 )
     slip_gl, slip_land, dx, dy = _val(slip_gl), _val(slip_land), _val(dx), _val(dy)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         jp1 = j + 1
@@ -244,9 +252,11 @@ end
     A_h,
     dx2,
     dy2,
+    cells,
 )
     slip_gl, slip_land, A_h, dx2, dy2 = _val(slip_gl), _val(slip_land), _val(A_h), _val(dx2), _val(dy2)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     FT = typeof(A_h)
     @inbounds begin
@@ -290,10 +300,12 @@ end
     A_h,
     dx2,
     dy2,
+    cells,
 )
     slip_gl, slip_land, A_h, dx2, dy2 = _val(slip_gl), _val(slip_land), _val(A_h), _val(dx2), _val(dy2)
     FT = typeof(A_h)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         jp1 = j + 1
@@ -345,10 +357,12 @@ end
     dx2,
     dy2,
     kinks,
+    cells,
 )
     slip_gl, slip_land, visc_x, visc_y, dx2, dy2 = _val(slip_gl),
     _val(slip_land), _val(visc_x), _val(visc_y), _val(dx2), _val(dy2)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     FT = typeof(visc_x)
     @inbounds begin
@@ -401,11 +415,13 @@ end
     dx2,
     dy2,
     kinks,
+    cells,
 )
     slip_gl, slip_land, visc_x, visc_y, dx2, dy2 = _val(slip_gl),
     _val(slip_land), _val(visc_x), _val(visc_y), _val(dx2), _val(dy2)
     FT = typeof(visc_x)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         jp1 = j + 1
@@ -440,6 +456,7 @@ end
 function upwind_advection_T(out, m, var)
     launch_interior!(
         _upwind_advection_T_kernel!,
+        m.cells,
         out,
         var,
         m.U.present,
@@ -525,9 +542,11 @@ end
     Nx,
     Ny,
     kinks,
+    cells,
 )
     dx, dy = _val(dx), _val(dy)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         ip1 = i + 1
@@ -583,9 +602,11 @@ end
     Nx,
     Ny,
     kinks,
+    cells,
 )
     dx, dy = _val(dx), _val(dy)
-    i0, j0 = @index(Global, NTuple)
+    I = @index(Global, NTuple)
+    i0, j0 = _cell(cells, I)
     i, j = i0 + 1, j0 + 1   # interior launch (`launch_interior!`)
     @inbounds begin
         ip1 = i + 1
@@ -670,7 +691,7 @@ advect_V(m, s::Union{UpstreamMomentumAdvection,CentredMomentumAdvection}, outflo
 
 function _advect!(m, ::UpstreamMomentumAdvection, q, outflow)
     nx, ny = size(q.present)
-    launch_interior!(_uv(m, q).upstream, m.adv, outflow, m.H.present, m.U.present, m.V.present, m.tmask, m.ocn,
+    launch_interior!(_uv(m, q).upstream, m.cells, m.adv, outflow, m.H.present, m.U.present, m.V.present, m.tmask, m.ocn,
                      m.umask, m.vmask, m.dx, m.dy, nx, ny, m.params.kinks)
     return m.adv
 end
@@ -678,7 +699,7 @@ end
 # Centred advection has no outflow taken at the new level: `momentum_outflow` is zero.
 function _advect!(m, ::CentredMomentumAdvection, q, _)
     c = _uv(m, q)
-    launch_interior!(c.centred, m.adv, m.H.present, m.tmask, m.ocn, m.V.present, m.vmask, m.U.present, m.umask,
+    launch_interior!(c.centred, m.cells, m.adv, m.H.present, m.tmask, m.ocn, m.V.present, m.vmask, m.U.present, m.umask,
                      c.walls(m, advection_slips(m))..., m.dx, m.dy, m.params.kinks)
     return m.adv
 end
@@ -686,6 +707,7 @@ end
 function laplace_T(out, m, var)
     launch_interior!(
         _lapT_kernel!,
+        m.cells,
         out,
         var,
         laplacian_thickness(m),
@@ -722,7 +744,7 @@ laplace_V(m, v::Union{PrescribedLateralViscosity,NonlinearLateralViscosity}) = _
 # into its output.
 function _laplace!(m, ::PrescribedLateralViscosity, q)
     c = _uv(m, q)
-    launch_interior!(c.prescribed, m.lap, q.past, laplacian_thickness(m), m.tmask, m.ocn,
+    launch_interior!(c.prescribed, m.cells, m.lap, q.past, laplacian_thickness(m), m.tmask, m.ocn,
                      c.walls(m, _viscosity_slips(m))..., m.A_h, m.dx^2, m.dy^2)
     return m.lap
 end
@@ -741,10 +763,10 @@ function _laplace!(m, lv::NonlinearLateralViscosity, q)
     n_along, n_across = size(q.past, c.axis), size(q.past, 3 - c.axis)
     H0 = laplacian_thickness(m)
     other, Hface = m.Hq, m.adv
-    launch!(c.half, m.adv, c.partner.past, n_across)
-    launch!(c.collocate, other, m.adv, n_along)
-    launch!(c.H_on, Hface, H0, m.tmask, n_along)
-    launch_interior!(c.nonlinear, m.lap, q.past, other, Hface, H0, m.tmask, m.ocn,
+    launch!(c.half, m.cells, m.adv, c.partner.past, n_across)
+    launch!(c.collocate, m.cells, other, m.adv, n_along)
+    launch!(c.H_on, m.cells, Hface, H0, m.tmask, n_along)
+    launch_interior!(c.nonlinear, m.cells, m.lap, q.past, other, Hface, H0, m.tmask, m.ocn,
                      c.walls(m, _viscosity_slips(m))..., lv.C_visc * m.dx / 100, lv.C_visc * m.dy / 100,
                      m.dx^2, m.dy^2, m.params.kinks)
     return m.lap
@@ -752,32 +774,38 @@ end
 
 # 4-point collocation of the cross-velocity component, as `ip_half(jm_half(V))`
 # and `jp_half(im_half(U))`, in two passes that each average along one axis.
-@kernel function _v_half_kernel!(out, @Const(V), Ny)
-    i, j = @index(Global, NTuple)
+@kernel function _v_half_kernel!(out, @Const(V), Ny, cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = (V[i, j] + V[i, _ym1(j, Ny)]) / 2
 end
-@kernel function _u_half_kernel!(out, @Const(U), Nx)
-    i, j = @index(Global, NTuple)
+@kernel function _u_half_kernel!(out, @Const(U), Nx, cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = (U[i, j] + U[_xm1(i, Nx), j]) / 2
 end
 @inline _other_x(half, i, j, Nx) = @inbounds (half[i, j] + half[_xp1(i, Nx), j]) / 2
 @inline _other_y(half, i, j, Ny) = @inbounds (half[i, j] + half[i, _yp1(j, Ny)]) / 2
-@kernel function _other_x_kernel!(out, @Const(half), Nx)
-    i, j = @index(Global, NTuple)
+@kernel function _other_x_kernel!(out, @Const(half), Nx, cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = _other_x(half, i, j, Nx)
 end
-@kernel function _other_y_kernel!(out, @Const(half), Ny)
-    i, j = @index(Global, NTuple)
+@kernel function _other_y_kernel!(out, @Const(half), Ny, cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = _other_y(half, i, j, Ny)
 end
 
 # H on the u- (v-) points, masked by the cell the point belongs to.  Zero on the
 # far border ring, where the wrapped neighbour is masked out by `tmask`.
-@kernel function _H_on_u_kernel!(out, @Const(H0), @Const(tmask), Nx)
-    i, j = @index(Global, NTuple)
+@kernel function _H_on_u_kernel!(out, @Const(H0), @Const(tmask), Nx, cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = _face_avg(H0, tmask, i, j, _xp1(i, Nx), j) * tmask[i, j]
 end
-@kernel function _H_on_v_kernel!(out, @Const(H0), @Const(tmask), Ny)
-    i, j = @index(Global, NTuple)
+@kernel function _H_on_v_kernel!(out, @Const(H0), @Const(tmask), Ny, cells)
+    I = @index(Global, NTuple)
+    i, j = _cell(cells, I)
     @inbounds out[i, j] = _face_avg(H0, tmask, i, j, i, _yp1(j, Ny)) * tmask[i, j]
 end

@@ -2,8 +2,15 @@
 # Kernel launches
 # ============================================================================
 
-# Launch `kernel!(out, args...)` over the full extent of `out`, on its backend.  Every
-# kernel writes its first argument, and every array has the grid's size.
+# The cells a kernel visits, its last argument: every cell of the launch range.  A
+# kernel takes its index as `I = @index(Global, NTuple); i, j = _cell(cells, I)`, two
+# statements because KernelAbstractions' CPU backend rewrites `@index` only as a
+# statement of its own.
+struct DenseCells end
+@inline _cell(::DenseCells, I) = I
+
+# Launch `kernel!(out, args..., cells)` over the full extent of `out`, on its backend.
+# Every kernel writes its first argument, and every array has the grid's size.
 # CPU: long blocks along the first (column-major inner) index keep the inner loops
 # vectorisable, and a grid smaller than one block runs on a single task instead of
 # paying the spawn overhead — measured 1.1–1.8× faster than (8, 8) from 80×20 to
@@ -11,7 +18,7 @@
 _workgroup(::CPU) = (128, 32)
 _workgroup(::Any) = (32, 8)   # GPU: 256 threads, warp-aligned x-dimension
 
-launch!(kernel!, out, args...) = launch_range!(kernel!, size(out), out, args...)
+launch!(kernel!, cells, out, args...) = launch_range!(kernel!, size(out), cells, out, args...)
 
 # Launch a stencil kernel over the interior cells only, the full array minus its
 # one-cell border ring.  The kernel offsets its index by one past the ring, so
@@ -20,14 +27,14 @@ launch!(kernel!, out, args...) = launch_range!(kernel!, size(out), out, args...)
 # by a zero mask.  Plain `i ± 1` also keeps the indices affine, which lets Reactant
 # raise the neighbour reads to slices; for the wrapped reads that remain, see the
 # forms Reactant handles at `_xp1`.
-launch_interior!(kernel!, out, args...) = launch_range!(kernel!, size(out) .- 2, out, args...)
+launch_interior!(kernel!, cells, out, args...) = launch_range!(kernel!, size(out) .- 2, cells, out, args...)
 
 # Launch over `ndrange`, a block of `out` that the kernel places itself.  `launch!`
 # and `launch_interior!` go through here, and so does every backend method (the
 # Reactant extension's).
-function launch_range!(kernel!, ndrange, out, args...)
+function launch_range!(kernel!, ndrange, cells, out, args...)
     backend = _launch_backend(KA.get_backend(out))
-    kernel!(backend, _workgroup(backend))(out, args...; ndrange)
+    kernel!(backend, _workgroup(backend))(out, args..., cells; ndrange)
     return nothing
 end
 

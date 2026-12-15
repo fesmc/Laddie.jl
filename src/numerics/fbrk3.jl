@@ -43,7 +43,7 @@ end
 # `past .= present` for every prognostic.
 function _sync_levels!(m)
     for var in _prognostics(m)
-        launch!(_copy_kernel!, var.past, var.present)
+        launch!(_copy_kernel!, m.cells, var.past, var.present)
     end
     return
 end

@@ -72,6 +72,14 @@ if get(ENV, "WG", "0") != "1"
             return nothing
         end
     end
+    # Since 2026-12-15 every kernel takes the cells it visits as its last argument
+    # (`launch!(kernel!, cells, out, args...)`): forward to the methods above.
+    if isdefined(Laddie, :DenseCells)
+        @eval Laddie.launch!(kernel!, cells::Laddie.DenseCells, A::Reactant.AnyTracedRArray, args...) =
+            Laddie.launch!(kernel!, A, args..., cells)
+        @eval Laddie.launch_interior!(kernel!, cells::Laddie.DenseCells, A::Reactant.AnyTracedRArray, args...) =
+            Laddie.launch_interior!(kernel!, A, args..., cells)
+    end
 end
 
 # `track_numbers` of the traced loop.  `false` bakes every scalar (Params, dt, …)

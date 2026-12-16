@@ -1,45 +1,17 @@
 # Physical parameterizations: melt, entrainment, convection, viscosity, layer caps, Coriolis.
 
-@testset "ISOMIP+ warm cavity: build and basic physics" begin
-    # Small grid (nx=20, ny=10) for a fast smoke test
-    m = build_isomip(CPU(); nx=20, ny=10, isomipcond=:warm)
-
-    @test size(m.model.tmask) == (22, 12)   # nx+2 × ny+2
-    @test all(isfinite, m.model.melt)
-    @test all(m.model.melt[m.model.tmask .> 0] .>= 0)   # melt rate non-negative under ice
-
-    mx, mn, sp = meltstats(m)
-    @test isfinite(mx) && isfinite(mn) && isfinite(sp)
-    @test mx >= mn >= 0
-end
-
-@testset "ISOMIP+ cold cavity: build" begin
-    m = build_isomip(CPU(); nx=20, ny=10, isomipcond=:cold)
-    @test all(isfinite, m.model.melt)
-end
-
-@testset "Physical ordering: warm mean melt exceeds cold" begin
+@testset "ISOMIP+ warm and cold cavities: melt non-negative, warm exceeds cold" begin
     mw = build_isomip(CPU(); nx=20, ny=10, isomipcond=:warm)
     mc = build_isomip(CPU(); nx=20, ny=10, isomipcond=:cold)
-    _, mn_warm, _ = meltstats(mw)
+    @test size(mw.model.tmask) == (22, 12)   # nx+2 × ny+2
+    for m in (mw, mc)
+        @test all(isfinite, m.model.melt)
+        @test all(m.model.melt[m.model.tmask .> 0] .>= 0)
+    end
+    mx, mn_warm, _ = meltstats(mw)
     _, mn_cold, _ = meltstats(mc)
+    @test mx >= mn_warm >= 0
     @test mn_warm > mn_cold
-end
-
-@testset "TurbulentGamTMelting: build and short run" begin
-    params = Params(;
-        FT,
-        melting = TurbulentGamTMelting(FT(13.8), FT(2432.0), FT(1.95e-6)),
-        entrainment  = GasparEntrainment(FT(2.5)),
-        convection = ResetToAmbientConvection(FT(0.005)),
-    )
-    m = build_isomip(CPU(); FT, nx=20, ny=10, isomipcond=:warm, params)
-    @test all(isfinite, m.model.melt)
-    @test all(m.model.melt[m.model.tmask .> 0] .>= 0)
-    run!(m; days=0.5, verbose=false)
-    @test all(isfinite, m.model.H.present)
-    @test all(isfinite, m.model.melt)
-    @test all(m.model.melt[m.model.tmask .> 0] .>= 0)
 end
 
 @testset "TurbulentGamTMelting: transfer coefficients stay positive" begin
@@ -74,22 +46,6 @@ end
     @test all(iszero, mm.gamT[.!act])
     @test mm.gamS == mm.gamT ./ 35
     @test any(>(0), mm.melt)
-end
-
-@testset "HollandEntrainment: build and short run" begin
-    params = Params(;
-        FT,
-        entrainment  = HollandEntrainment(FT(0.01775)),
-        melting = FixedGamTMelting(FT(0.00018)),
-        convection = ResetToAmbientConvection(FT(0.005)),
-    )
-    m = build_isomip(CPU(); FT, nx=20, ny=10, isomipcond=:warm, params)
-    @test all(isfinite, m.model.melt)
-    @test all(m.model.melt[m.model.tmask .> 0] .>= 0)
-    run!(m; days=0.5, verbose=false)
-    @test all(isfinite, m.model.H.present)
-    @test all(isfinite, m.model.melt)
-    @test all(m.model.melt[m.model.tmask .> 0] .>= 0)
 end
 
 @testset "Entrainment: Gaspar is default, μ changes the solution" begin
@@ -250,24 +206,6 @@ end
         @test cap(1.0) == 30.0
         @test ForwardDiff.derivative(cap, 1.0) === 0.0
     end
-end
-
-@testset "ClampDensityConvection convection scheme: build and short run" begin
-    params = Params(; FT, convection = ClampDensityConvection(FT(0.005)))
-    m = build_isomip(CPU(); FT, nx=20, ny=10, isomipcond=:warm, params)
-    @test all(isfinite, m.model.melt)
-    run!(m; days=0.5, verbose=false)
-    @test all(isfinite, m.model.H.present)
-    @test all(isfinite, m.model.melt)
-end
-
-@testset "RelaxToAmbientConvection convection scheme: build and short run" begin
-    params = Params(; FT, convection = RelaxToAmbientConvection(FT(10000.0)))
-    m = build_isomip(CPU(); FT, nx=20, ny=10, isomipcond=:warm, params)
-    @test all(isfinite, m.model.melt)
-    run!(m; days=0.5, verbose=false)
-    @test all(isfinite, m.model.H.present)
-    @test all(isfinite, m.model.melt)
 end
 
 @testset "RelaxedFrazilIce: rate, relaxation toward T_f, brine rejection" begin

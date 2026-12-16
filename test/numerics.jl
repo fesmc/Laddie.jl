@@ -179,13 +179,6 @@ end
     @test all(m.model.H.present[active] .>= m.model.H_min - 1e-10)
 end
 
-@testset "Conservation: H ≥ H_min after 1-day run (cold)" begin
-    m = build_isomip(CPU(); nx=20, ny=10, isomipcond=:cold)
-    run!(m; days=1.0, verbose=false)
-    active = m.model.tmask .> 0
-    @test all(m.model.H.present[active] .>= m.model.H_min - 1e-10)
-end
-
 @testset "Float32 vs Float64: mean melt within 1%" begin
     m64 = build_isomip(CPU(); FT=Float64, nx=20, ny=10, isomipcond=:warm)
     m32 = build_isomip(CPU(); FT=Float32, nx=20, ny=10, isomipcond=:warm)

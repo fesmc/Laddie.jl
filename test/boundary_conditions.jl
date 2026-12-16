@@ -448,7 +448,9 @@ end
     # Under the default schemes before 2026-11-23 (centred momentum advection,
     # FixedGamTMelting, …), at which the contrast below was measured.  Under the current
     # defaults the sink no longer collapses the downstream current: downstream melt
-    # sink 166, connected 157, no gap 157 (with centred advection alone 164, 202, 198).
+    # sink 166, connected 157, no gap 157 (with centred advection alone 164, 202, 198), and
+    # full mélange cover departs from the connected gap by 2.6 %.  Twenty days, because
+    # the downstream contrast is still forming at ten (1.29× rather than 1.4×).
     function channel(mask, bc)
         grid = Grid(mask, z_draft, dx, dy; FT, domain_cropping = NoDomainCropping())
         m = Simulation(Model(grid; forcing = ISOMIPForcing(:warm; FT),

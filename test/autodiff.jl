@@ -1,28 +1,6 @@
 # Forward-mode AD: ForwardDiff through a whole run, checked against central differences.
-
-# Mean melt rate after a short ISOMIP+ run, as a function of three parameters that act
-# through different kernels: bottom drag (momentum), γ_T (melt) and the entrainment
-# coefficient.  The model is built at the element type of `x`, so `Dual` inputs
-# propagate through the grid, the state and the parameters alike.
-function ad_melt(x; time_stepper = FixedTimeStepper(), output = OutputConfig(), kinks = ExactKinks(),
-                 schemes = (;), isomipcond = :warm, supercooling = 0.0, cells = AutoCells())
-    T = eltype(x)
-    params = Params(; FT = T, C_d = x[1], melting = FixedGamTMelting(x[2]),
-                    entrainment = GasparEntrainment(x[3]), kinks, schemes...)
-    sim = build_isomip(CPU(); FT = T, nx = 20, ny = 10, isomipcond, params,
-                       time_stepper, output, cells)
-    iszero(supercooling) || supercool!(sim.model, T(supercooling))
-    run!(sim; days = 2.0, verbose = false)
-    return sim.model.melt
-end
-ad_melt_loss(x; kw...) = (melt = ad_melt(x; kw...); sum(melt) / length(melt))
-
-# Every closure below differentiates with this one tag, so all runs share a single
-# `Dual` type and the kernels compile once.
-const AD_X0 = [2.5e-3, 1.8e-4, 2.5]
-const AD_CFG = ForwardDiff.GradientConfig(nothing, AD_X0, ForwardDiff.Chunk{3}(),
-                                          ForwardDiff.Tag(ad_melt_loss, Float64))
-ad_gradient(f) = ForwardDiff.gradient(f, AD_X0, AD_CFG, Val(false))
+# The helpers (`ad_melt`, `ad_gradient`) are in setup.jl; the per-scheme cases in
+# autodiff_schemes.jl.
 
 @testset "ForwardDiff gradient matches central differences" begin
     x0 = AD_X0
@@ -53,51 +31,6 @@ end
     g_mapped = ad_gradient(x -> ad_melt_loss(x; cells = ActiveCells()))
     @test all(isfinite, g_mapped)
     @test g_mapped == g_dense
-end
-
-# Non-default schemes, each in its own run: a gradient test per scheme (AGENTS.md).
-# ISOMIP+ is never supercooled on its own, so the frazil case starts 0.05 K below the
-# freezing point under the ice; without that it would test nothing.  The conduction
-# schemes differ only where the base refreezes, and the convection schemes only where the
-# layer is denser than the ambient water, so those cases start supercooled too.  A case
-# whose scheme is the default names a `reference` scheme it must differ from instead.
-const AD_SCHEME_CASES = (
-    "RelaxedFrazilIce" => (; schemes = (; frazil_ice = RelaxedFrazilIce()), supercooling = 0.05),
-    "AdvectiveMomentumForm" => (; schemes = (; momentum_form = AdvectiveMomentumForm())),
-    "AdvectiveTracerForm" => (; schemes = (; tracer_form = AdvectiveTracerForm())),
-    "PresentClosureLevel" => (; schemes = (; integrator = LeapfrogIntegrator(; closure_level = PresentClosureLevel()))),
-    "FBRK3Integrator" => (; schemes = (; integrator = FBRK3Integrator()),
-                          reference = (; integrator = LeapfrogIntegrator(; closure_level = PresentClosureLevel()))),
-    # The loss is ~20× less sensitive here, so round-off dominates the central difference at
-    # the 1e-6 step; at 1e-4 it agrees with the AD gradient to 3e-7.
-    "TurbulentGamTMelting" => (; schemes = (; melting = TurbulentGamTMelting()), step = 1e-4),
-    "LinearEOS" => (; schemes = (; equation_of_state = LinearEOS())),
-    "PrescribedLateralViscosity" => (; schemes = (; lateral_viscosity = PrescribedLateralViscosity())),
-    "CentredMomentumAdvection" => (; schemes = (; momentum_advection = CentredMomentumAdvection())),
-    "ResetToAmbientConvection" => (; schemes = (; convection = ResetToAmbientConvection()), supercooling = 0.05),
-    "RelaxToAmbientConvection, convecting" => (; schemes = (; convection = RelaxToAmbientConvection()), supercooling = 0.05,
-                                     reference = (; convection = ClampDensityConvection())),
-    "HollandJenkinsIceConduction" =>
-        (; schemes = (; ice_conduction = HollandJenkinsIceConduction()), supercooling = 0.05),
-    "MeltOnlyIceConduction, refreezing" => (; schemes = (; ice_conduction = MeltOnlyIceConduction()), supercooling = 0.05,
-                                         reference = (; ice_conduction = NoIceConduction())),
-)
-
-@testset "ForwardDiff through $name matches central differences" for (name, case) in AD_SCHEME_CASES
-    loss(x) = ad_melt_loss(x; case.schemes, supercooling = get(case, :supercooling, 0.0))
-    # The scheme acts: the loss differs from the reference's (by default, the default
-    # schemes) under the same start.
-    @test loss(AD_X0) != Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-        ad_melt_loss(AD_X0; schemes = get(case, :reference, (;)), supercooling = get(case, :supercooling, 0.0))
-    end
-    g = ad_gradient(loss)
-    @test all(isfinite, g)
-    for k in eachindex(AD_X0)
-        h = get(case, :step, 1e-6) * AD_X0[k]
-        e = zeros(length(AD_X0)); e[k] = h
-        fd = (loss(AD_X0 .+ e) - loss(AD_X0 .- e)) / 2h
-        @test g[k] ≈ fd rtol = 1e-5
-    end
 end
 
 @testset "ForwardDiff through SmoothKinks matches central differences" begin

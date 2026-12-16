@@ -1,30 +1,20 @@
 # GPU tests: each case is run with CUDABackend and cross-compared with the CPU result.
 # Included only when a functional CUDA device is present.
 
-@testset "ISOMIP+ warm cavity (GPU): matches CPU" begin
+@testset "ISOMIP+ warm and cold cavities (GPU): build and run! match CPU" begin
+    m_cold_c = build_isomip(CPU();       nx=20, ny=10, isomipcond=:cold)
+    m_cold_g = build_isomip(gpu_backend; nx=20, ny=10, isomipcond=:cold)
+    @test Array(m_cold_g.model.melt) ≈ m_cold_c.model.melt
+
     m_c = build_isomip(CPU();       nx=20, ny=10, isomipcond=:warm)
     m_g = build_isomip(gpu_backend; nx=20, ny=10, isomipcond=:warm)
-    @test all(isfinite, Array(m_g.model.melt))
-    @test all(Array(m_g.model.melt)[m_c.model.tmask .> 0] .>= 0)
     @test Array(m_g.model.melt) ≈ m_c.model.melt
-end
-
-@testset "ISOMIP+ cold cavity (GPU): matches CPU" begin
-    m_c = build_isomip(CPU();       nx=20, ny=10, isomipcond=:cold)
-    m_g = build_isomip(gpu_backend; nx=20, ny=10, isomipcond=:cold)
-    @test all(isfinite, Array(m_g.model.melt))
-    @test Array(m_g.model.melt) ≈ m_c.model.melt
-end
-
-@testset "run! GPU: advances state and matches CPU" begin
-    m_c = build_isomip(CPU();       nx=20, ny=10, isomipcond=:warm)
-    m_g = build_isomip(gpu_backend; nx=20, ny=10, isomipcond=:warm)
     H0_g = copy(Array(m_g.model.H.present))
     run!(m_c; days=0.5, verbose=false)
     run!(m_g; days=0.5, verbose=false)
     @test Array(m_g.model.H.present) != H0_g
     @test all(isfinite, Array(m_g.model.H.present))
-    @test all(isfinite, Array(m_g.model.melt))
+    @test all(Array(m_g.model.melt)[m_c.model.tmask .> 0] .>= 0)
     @test Array(m_g.model.H.present) ≈ m_c.model.H.present
     @test Array(m_g.model.melt)      ≈ m_c.model.melt
     # CFL monitor reductions run on the device and match the CPU value.

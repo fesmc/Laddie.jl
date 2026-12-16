@@ -1,25 +1,27 @@
-# Each file holds the testsets of one area; setup.jl defines what they share.
-include("setup.jl")
+# Each file holds the testsets of one area and runs in a worker process of its own
+# (ParallelTestRunner.jl); setup.jl defines what they share and is included before each
+# file.  Arguments select files by name prefix and set the workers, e.g.
+# `Pkg.test("Laddie"; test_args = ["numerics", "--jobs=4"])`; `--list` lists the files.
+using Laddie
+using ParallelTestRunner: find_tests, parse_args, filter_tests!, runtests
+import CUDA
 
-@testset verbose=true "Laddie.jl" begin
-    @testset "Code quality" begin include("code_quality.jl") end
-    @testset "Explicit imports" begin include("explicit_imports.jl") end
-    @testset "Grid and Model" begin include("grid_and_model.jl") end
-    @testset "Geometry ingestion" begin include("geometry_ingestion.jl") end
-    @testset "Forcing" begin include("forcing.jl") end
-    @testset "Params" begin include("params.jl") end
-    @testset "Parameterizations" begin include("parameterizations.jl") end
-    @testset "Boundary conditions" begin include("boundary_conditions.jl") end
-    @testset "Time stepping" begin include("time_stepping.jl") end
-    @testset "Numerics" begin include("numerics.jl") end
-    @testset "Active cells" begin include("active_cells.jl") end
-    @testset "Output" begin include("output.jl") end
-    @testset "Display" begin include("display.jl") end
-    @testset "Verification" begin include("verification.jl") end
-    @testset "Reproductions" begin include("reproductions.jl") end
-    @testset "Autodiff" begin include("autodiff.jl") end
-    # Skipped entirely when no CUDA device is present.
-    if gpu_backend !== nothing
-        @testset "GPU" begin include("gpu.jl") end
-    end
+# Laddie in each worker's Main, as in a REPL: `show` prints its types unqualified.
+const init_worker_code = :(using Laddie)
+const init_code = quote
+    include($(joinpath(@__DIR__, "setup.jl")))
 end
+
+testsuite = find_tests(@__DIR__)
+# Shared definitions, and the Reactant suite with its own environment.
+for name in ("setup", "equation_terms", "reactant/sharding")
+    delete!(testsuite, name)
+end
+
+args = parse_args(ARGS)
+if filter_tests!(testsuite, args)
+    # The GPU tests need a functional CUDA device.
+    CUDA.functional() || delete!(testsuite, "gpu")
+end
+
+runtests(Laddie, args; testsuite, init_worker_code, init_code)

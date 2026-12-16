@@ -9,12 +9,11 @@ using ForwardDiff
 import CUDA
 
 # Shared setup for every test file: precision, GPU detection, fake forcing types and
-# test helpers.  Included once by runtests.jl.  To run a single area during
-# development, activate the test environment (e.g. with TestEnv.jl) and include this
-# file followed by that area's file, from the package root:
+# test helpers.  runtests.jl includes it before each test file, in that file's own
+# module.  To run single areas, pass their names to runtests.jl (see there); to work
+# in a REPL, include this file followed by that area's file, from the package root:
 #
-#     using TestEnv; TestEnv.activate("Laddie")
-#     include("test/setup.jl"); include("test/forcing.jl")
+#     julia --project=test -e 'include("test/setup.jl"); include("test/forcing.jl")'
 
 FT = Float64
 
@@ -66,6 +65,31 @@ function wall_faces(g)
      grdEv = o .- xm1((o .- grd) .* (o .- ym1(grd))),
      grdWv = o .- xp1((o .- grd) .* (o .- ym1(grd))))
 end
+
+# Forward-mode AD (autodiff.jl, autodiff_schemes.jl).
+# Mean melt rate after a short ISOMIP+ run, as a function of three parameters that act
+# through different kernels: bottom drag (momentum), γ_T (melt) and the entrainment
+# coefficient.  The model is built at the element type of `x`, so `Dual` inputs
+# propagate through the grid, the state and the parameters alike.
+function ad_melt(x; time_stepper = FixedTimeStepper(), output = OutputConfig(), kinks = ExactKinks(),
+                 schemes = (;), isomipcond = :warm, supercooling = 0.0, cells = AutoCells())
+    T = eltype(x)
+    params = Params(; FT = T, C_d = x[1], melting = FixedGamTMelting(x[2]),
+                    entrainment = GasparEntrainment(x[3]), kinks, schemes...)
+    sim = build_isomip(CPU(); FT = T, nx = 20, ny = 10, isomipcond, params,
+                       time_stepper, output, cells)
+    iszero(supercooling) || supercool!(sim.model, T(supercooling))
+    run!(sim; days = 2.0, verbose = false)
+    return sim.model.melt
+end
+ad_melt_loss(x; kw...) = (melt = ad_melt(x; kw...); sum(melt) / length(melt))
+
+# Every AD test differentiates with this one tag, so all its runs share a single
+# `Dual` type and the kernels compile once.
+const AD_X0 = [2.5e-3, 1.8e-4, 2.5]
+const AD_CFG = ForwardDiff.GradientConfig(nothing, AD_X0, ForwardDiff.Chunk{3}(),
+                                          ForwardDiff.Tag(ad_melt_loss, Float64))
+ad_gradient(f) = ForwardDiff.gradient(f, AD_X0, AD_CFG, Val(false))
 
 # The readable reference equation terms the fused kernels are checked against.
 include("equation_terms.jl")

@@ -280,10 +280,16 @@ _step_model!(m, dt)
 
 ## Testing
 
-- Full suite: `julia --project=. -e 'using Pkg; Pkg.test()'`. GPU tests run only when a CUDA device is
-  functional
-- Single area, from the package root (test-only deps such as Aqua and ForwardDiff live in `test/Project.toml`):
+- Full suite: `julia --project=. -e 'using Pkg; Pkg.test()'`. ParallelTestRunner.jl runs each file of
+  `test/` in a worker process, longest first (`test_args = ["--jobs=N"]` sets the workers). GPU tests run
+  only when a CUDA device is functional
+- Each file runs in a module of its own, after `test/setup.jl`: helpers shared by several files go there. A new
+  file is picked up by its name. The longest file bounds the suite's time: split one that takes much longer
+  than the others
+- Single areas, from the package root (test-only deps such as Aqua and ForwardDiff live in `test/Project.toml`),
+  by file-name prefix, or in one process:
   ```
+  julia --project=test test/runtests.jl forcing numerics
   julia --project=test -e 'include("test/setup.jl"); include("test/forcing.jl")'
   ```
   (`test/Manifest.toml` points at the local checkout; check `path = ".."` under `[[deps.Laddie]]`)

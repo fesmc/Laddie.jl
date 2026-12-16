@@ -35,9 +35,9 @@ to `output.nc` every `saveday` days, a log line every `diagday` days and a resta
 `restday` days. `meanday` averages the maps over the last `meanday` days before each write
 instead of the whole interval. `tsday` adds time series of shelf means.
 
-`fields` takes `:Ut`, `:Vt`, `:Uu`, `:Vv`, `:H`, `:T`, `:S`, `:melt`, `:entr`, `:detr`, `:ent2`,
-`:detr_cap`, `:frazil`, `:Tbase`, `:Tamb`, `:gammaT`, `:ustar`, `:drho`,
-`:convective_instability`, `:supercooling`, `:mask` and `:z_draft`; their units, the time
+`fields` takes `:Ut`, `:Vt`, `:Uu`, `:Vv`, `:H`, `:T`, `:S`, `:melt`, `:melt_ice`,
+`:melt_freshwater`, `:entr`, `:detr`, `:ent2`, `:detr_cap`, `:frazil`, `:Tbase`, `:Tamb`,
+`:gammaT`, `:ustar`, `:drho`, `:convective_instability`, `:supercooling`, `:mask` and `:z_draft`; their units, the time
 series and the file format are on the [Output and restarts](@ref) page.
 
 ```jldoctest
@@ -183,9 +183,12 @@ mutable struct IOState{I,T,C,S,R}
 end
 
 # The time-averaged output fields, by output name.  `src` reads the field from the
-# model, or is `Val(:t_u)` / `Val(:t_v)` for a velocity averaged onto T-points;
-# `per_year` marks rates (m s⁻¹) written in m yr⁻¹.
-_outfield(units, long, src; per_year = false) = (; units, long, src, per_year)
+# model, or is a `Val` with its own `_accum_field!` method; `scale(m)` multiplies the
+# average on writing: `_per_year` for rates (m s⁻¹) written in m yr⁻¹, times a
+# density ratio for the ice and freshwater equivalents of the melt.
+_unscaled(m) = 1
+_per_year(m) = m.seconds_per_year
+_outfield(units, long, src; scale = _unscaled) = (; units, long, src, scale)
 const _OUTPUT_FIELDS = (
     Ut = _outfield("m s-1", "x-velocity on t-grid", Val(:t_u)),
     Uu = _outfield("m s-1", "x-velocity on u-grid", m -> m.U.present),
@@ -194,21 +197,38 @@ const _OUTPUT_FIELDS = (
     H = _outfield("m", "mixed-layer thickness", m -> m.H.present),
     T = _outfield("degC", "layer-averaged temperature", m -> m.T.present),
     S = _outfield("psu", "layer-averaged salinity", m -> m.S.present),
-    melt = _outfield("m yr-1", "basal melt rate", m -> m.melt; per_year = true),
-    entr = _outfield("m yr-1", "entrainment rate", m -> m.entr; per_year = true),
-    ent2 = _outfield("m yr-1", "additional entrainment", m -> m.ent2; per_year = true),
-    detr = _outfield("m yr-1", "detrainment rate", m -> m.detr; per_year = true),
+    melt = _outfield(
+        "m yr-1",
+        "basal melt rate, meltwater at rho0_seawater",
+        m -> m.melt;
+        scale = _per_year,
+    ),
+    melt_ice = _outfield(
+        "m yr-1",
+        "net basal melt rate (melt - frazil), ice equivalent",
+        Val(:net_melt);
+        scale = m -> m.seconds_per_year * m.rho0_seawater / m.rho_ice,
+    ),
+    melt_freshwater = _outfield(
+        "m yr-1",
+        "net basal melt rate (melt - frazil), freshwater equivalent",
+        Val(:net_melt);
+        scale = m -> m.seconds_per_year * m.rho0_seawater / m.rho_freshwater,
+    ),
+    entr = _outfield("m yr-1", "entrainment rate", m -> m.entr; scale = _per_year),
+    ent2 = _outfield("m yr-1", "additional entrainment", m -> m.ent2; scale = _per_year),
+    detr = _outfield("m yr-1", "detrainment rate", m -> m.detr; scale = _per_year),
     detr_cap = _outfield(
         "m yr-1",
         "detrainment keeping H under the maximum layer thickness",
         m -> m.detr_cap;
-        per_year = true,
+        scale = _per_year,
     ),
     frazil = _outfield(
         "m yr-1",
-        "frazil-ice formation rate, freshwater equivalent",
+        "frazil-ice formation rate, water at rho0_seawater like melt",
         m -> m.frazil;
-        per_year = true,
+        scale = _per_year,
     ),
     Tbase = _outfield("degC", "temperature at ice base", m -> m.Tb),
     Tamb = _outfield("degC", "ambient temperature at layer base", m -> m.Ta),
@@ -246,8 +266,8 @@ const _SERIES = (
     ),
     ts_u_norm = ("m s-1", "mean speed on t-grid over ice-covered cells"),
     ts_mean_melt = ("m yr-1", "mean net basal melt rate (melt - frazil) over ice-covered cells"),
-    ts_total_melt = ("Gt yr-1", "total net basal melt (melt - frazil), freshwater mass"),
-    ts_refreezing = ("Gt yr-1", "total refreezing (max(-melt, 0) + frazil), freshwater mass"),
+    ts_total_melt = ("Gt yr-1", "total net basal melt (melt - frazil), mass"),
+    ts_refreezing = ("Gt yr-1", "total refreezing (max(-melt, 0) + frazil), mass"),
     ts_dt = ("s", "mean time step over the time-series window"),
 )
 
@@ -547,6 +567,8 @@ _accum_field!(av, ::Val{:t_u}, m, dt) =
     launch!(_accum_ut_kernel!, m.cells, av, m.U.present, size(av, 1), dt)
 _accum_field!(av, ::Val{:t_v}, m, dt) =
     launch!(_accum_vt_kernel!, m.cells, av, m.V.present, size(av, 2), dt)
+# Net basal melt, `melt − frazil`; frazil is a scalar zero without a frazil scheme.
+_accum_field!(av, ::Val{:net_melt}, m, dt) = (av .+= (m.melt .- m.frazil) .* dt)
 # T − Tf(S, z_b), with the liquidus of the melt kernel; negative where supercooled.
 _accum_field!(av, ::Val{:supercooling}, m, dt) =
     (av .+= (m.T.present .- (m.l1 .* m.S.present .+ m.l2 .+ m.l3 .* m.z_draft)) .* dt)
@@ -723,7 +745,7 @@ function _write_output!(sim, t_days)
         end
 
         for (name, acc) in pairs(sim.io.acc)
-            scale = _OUTPUT_FIELDS[name].per_year ? _primal(m.seconds_per_year) : 1.0
+            scale = _float64(_OUTPUT_FIELDS[name].scale(m))
             wv(string(name), acc, scale)
         end
     end
@@ -760,7 +782,7 @@ function _record_series!(sim)
     t = io.ts_t_accum
     shelf_mean(x) = x / (sums.ncells * t)
     seconds_per_year = _float64(m.seconds_per_year)
-    to_kg_per_s = _float64(m.dx * m.dy * m.rho_freshwater) / t
+    to_kg_per_s = _float64(m.dx * m.dy * m.rho0_seawater) / t
     melt_total = sums.net_melt * to_kg_per_s
     refreezing_total = sums.refreezing * to_kg_per_s
     # T − T_f(S, z_b) with the liquidus of the melt kernel (as `:supercooling`): linear

@@ -22,11 +22,13 @@ end of a long run, `saveday = 100, meanday = 2`):
 | `:Ut`, `:Vt` | x- and y-velocity averaged onto T-points | m s⁻¹ |
 | `:Uu`, `:Vv` | x- and y-velocity on their own u- and v-points | m s⁻¹ |
 | `:H`, `:T`, `:S` | layer thickness, temperature, salinity | m, °C, psu |
-| `:melt` | basal melt rate | m yr⁻¹ |
+| `:melt` | basal melt rate, in the solver's units (meltwater at ρ₀, see [Melt statistics](@ref)) | m yr⁻¹ |
+| `:melt_ice` | net basal melt `melt − frazil`, ice equivalent (as [`melt_ice`](@ref)) | m yr⁻¹ |
+| `:melt_freshwater` | net basal melt `melt − frazil`, freshwater equivalent (as [`melt_freshwater`](@ref)) | m yr⁻¹ |
 | `:entr`, `:detr` | entrainment and detrainment rates | m yr⁻¹ |
 | `:ent2` | the extra entrainment that keeps `H ≥ H_min` | m yr⁻¹ |
 | `:detr_cap` | the detrainment that keeps `H` under `max_layer_thickness` | m yr⁻¹ |
-| `:frazil` | frazil-ice formation, freshwater equivalent (zero unless `RelaxedFrazilIce`) | m yr⁻¹ |
+| `:frazil` | frazil-ice formation, in the units of `:melt` (zero unless `RelaxedFrazilIce`) | m yr⁻¹ |
 | `:Tbase`, `:Tamb` | temperature at the ice–ocean interface, ambient temperature at the layer base | °C |
 | `:gammaT` | turbulent heat-exchange velocity | m s⁻¹ |
 | `:ustar` | friction velocity at the ice base | m s⁻¹ |
@@ -54,8 +56,8 @@ axis `ts_time`:
 | `ts_tf` | mean thermal forcing ``T - T_f(S, z_b)`` (the mean of `:supercooling`) | °C |
 | `ts_u_norm` | mean speed on T-points | m s⁻¹ |
 | `ts_mean_melt` | mean net basal melt rate, `melt − frazil` | m yr⁻¹ |
-| `ts_total_melt` | total net basal melt, freshwater mass | Gt yr⁻¹ |
-| `ts_refreezing` | total refreezing, `max(−melt, 0) + frazil`, freshwater mass | Gt yr⁻¹ |
+| `ts_total_melt` | total net basal melt, as a mass | Gt yr⁻¹ |
+| `ts_refreezing` | total refreezing, `max(−melt, 0) + frazil`, as a mass | Gt yr⁻¹ |
 | `ts_dt` | mean time step over the window (its length over its number of steps) | s |
 
 As in [`meltstats`](@ref), `ts_total_melt + ts_refreezing` is the melting alone. The
@@ -73,9 +75,14 @@ backend).
   refreezes) minus the frazil formation `frazil`: the basal mass balance of the ice.
   `refreezing` is the ice formed, ``\sum (\max(-\dot m, 0) + \dot f)``, so
   `total_melt + refreezing` is the melting alone.
-- Rates are freshwater equivalent, the unit the model integrates; multiply by
-  `rho_freshwater / rho_ice` for ice equivalent. The mass fluxes are
-  ``\sum \text{rate}\,\Delta x\,\Delta y\,\rho_\text{fw}``, the same in either unit.
+- Rates are in the units the model integrates: volume fluxes of meltwater at the seawater
+  density ``\rho_0`` (`rho0_seawater`), which the three-equation heat balance and the
+  layer's volume budget assume. Multiply by ``\rho_0/\rho_\text{ice}`` (`rho_ice`) for the
+  ice equivalent an ice-sheet model needs, by ``\rho_0/\rho_\text{fw}`` (`rho_freshwater`)
+  for the freshwater flux an ocean model receives: [`melt_ice`](@ref) and
+  [`melt_freshwater`](@ref), and the output fields `:melt_ice` and `:melt_freshwater`. The
+  mass fluxes are ``\sum \text{rate}\,\Delta x\,\Delta y\,\rho_0``, the same in every
+  equivalent.
 - The melt statistics average over the ice-covered cells (`imask`), not the active cells
   (`tmask`). Under [`ConnectedGapsBC`](@ref) gap cells are active but ice-free and melt
   exactly zero, so `tmask` would dilute the mean by the gap area. LADDIE v2 integrates over

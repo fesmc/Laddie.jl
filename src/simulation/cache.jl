@@ -23,7 +23,7 @@ host-side diagnostics.
 $(TYPEDFIELDS)
 """
 mutable struct Cache{A<:AbstractMatrix,GamT,Conv2,Frz,PM,Gap}
-    "basal melt rate (m s⁻¹)"
+    "basal melt rate (m s⁻¹): the volume flux of meltwater at ρ₀ into the layer (see [`melt_ice`](@ref))"
     melt::A
     "temperature at the ice–ocean interface (°C)"
     Tb::A
@@ -53,7 +53,7 @@ mutable struct Cache{A<:AbstractMatrix,GamT,Conv2,Frz,PM,Gap}
     Hfb::A
     "relaxation rate toward ambient under `RelaxToAmbientConvection` (a field), else an unused scalar"
     conv2::Conv2
-    "frazil-ice formation rate under `RelaxedFrazilIce` (m s⁻¹, freshwater equivalent; a field), else zero as a scalar"
+    "frazil-ice formation rate under `RelaxedFrazilIce` (m s⁻¹, layer water at ρ₀ like `melt`; a field), else zero as a scalar"
     frazil::Frz
     "turbulent heat transfer velocity (m s⁻¹): a field, or a scalar under `FixedGamTMelting`"
     gamT::GamT

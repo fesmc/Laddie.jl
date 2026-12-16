@@ -527,7 +527,7 @@ end
         ice = m.imask .> 0
         ci = @. m.c_i * ifelse(m.T.present > Tf, fmelt, ffreeze)
         Hi = @. -m.z_draft * m.rho0_seawater / m.rho_ice
-        q = @. k * (Tf - m.T_ice_farfield) / (Hi * m.rho_freshwater)
+        q = @. k * (Tf - m.T_ice_farfield) / (Hi * m.rho0_seawater)
         Sb = @. m.gamS * m.S.present / (m.gamS + m.melt)
         # Tb is the liquidus at Sb exactly where there is no melt-proportional conduction.
         # Where there is, the kernel's quadratic takes the m² coefficient as L − c_i T_i
@@ -574,7 +574,7 @@ end
         Tf = @. m.l1 * m.S.present + m.l2 + m.l3 * m.z_draft
         ci = @. m.c_i * ifelse(m.T.present > Tf, f1, f2)
         Hi = @. -m.z_draft * m.rho0_seawater / m.rho_ice
-        q = @. k * (Tf - m.T_ice_farfield) / (Hi * m.rho_freshwater)
+        q = @. k * (Tf - m.T_ice_farfield) / (Hi * m.rho0_seawater)
         heat = @. (m.melt * (m.L - ci * (m.T_ice_farfield - m.Tb)) + q) / m.c_p
         @test (m.gamT .* (m.T.present .- m.Tb))[ice] ≈ heat[ice]
     end
@@ -651,7 +651,7 @@ end
         # The heat balance, linear in ṁ.
         ci = @. m.c_i * ifelse(m.T.present > Tf, fmelt, ffreeze)
         Hi = @. -m.z_draft * m.rho0_seawater / m.rho_ice
-        q = @. k * (Tf - m.T_ice_farfield) / (Hi * m.rho_freshwater)
+        q = @. k * (Tf - m.T_ice_farfield) / (Hi * m.rho0_seawater)
         lhs = @. m.c_p * m.gamT * (m.T.present - m.Tb)
         rhs = @. m.melt * (m.L - ci * (m.T_ice_farfield - m.Tb)) + q
         @test lhs[ice] ≈ rhs[ice]

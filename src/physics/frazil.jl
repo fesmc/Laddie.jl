@@ -44,7 +44,7 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Frazil-ice formation rate `m.frazil` (m s⁻¹, freshwater equivalent) under
+Frazil-ice formation rate `m.frazil` (m s⁻¹, layer water at ρ₀ like `m.melt`) under
 [`RelaxedFrazilIce`](@ref), on ice-covered cells only (a gap forms sea ice, not marine ice);
 nothing under [`NoFrazilIce`](@ref). Called before `step_entrainment!`, whose preventive
 bounds on `H` include it.

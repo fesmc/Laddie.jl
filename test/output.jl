@@ -7,7 +7,7 @@
     st = meltstats(sim)
     @test keys(st) == (:max_melt, :mean_melt, :max_speed, :total_melt, :refreezing)
     area = sum(m.imask) * m.dx * m.dy
-    @test st.total_melt ≈ st.mean_melt * area * m.rho_freshwater / 1e12
+    @test st.total_melt ≈ st.mean_melt * area * m.rho0_seawater / 1e12
     @test st.total_melt > 0
     @test st.refreezing == 0                       # warm ISOMIP+ melts everywhere
 end
@@ -22,12 +22,47 @@ end
     m = sim.model
     st = meltstats(sim)
     ice = m.imask .> 0
-    to_gt = m.seconds_per_year * m.dx * m.dy * m.rho_freshwater / 1e12
+    to_gt = m.seconds_per_year * m.dx * m.dy * m.rho0_seawater / 1e12
     @test any(m.melt[ice] .< 0) && any(m.frazil[ice] .> 0)
     @test st.refreezing > 0
     @test st.total_melt + st.refreezing ≈ sum(max.(m.melt[ice], 0)) * to_gt
     @test st.total_melt ≈ sum(m.melt[ice] .- m.frazil[ice]) * to_gt
     @test st.max_melt == maximum(m.melt[ice] .- m.frazil[ice]) * m.seconds_per_year
+end
+
+@testset "melt_ice, melt_freshwater: the net melt in ice and freshwater equivalents" begin
+    # Supercooled under frazil formation, so that the net melt differs from `melt`.
+    sim = build_isomip(CPU(); FT, nx = 20, ny = 10, isomipcond = :warm,
+                       params = Params(; FT, frazil_ice = RelaxedFrazilIce()))
+    supercool!(sim.model, FT(0.05))
+    Laddie.advance_leapfrog!(sim.model, sim.clock.dt)
+    m = sim.model
+    net = m.melt .- m.frazil
+    @test any(m.frazil .> 0)
+    @test melt_ice(m) ≈ net .* (m.rho0_seawater / m.rho_ice)
+    @test melt_freshwater(m) ≈ net .* (m.rho0_seawater / m.rho_freshwater)
+    # One mass flux, ρ₀ times the solver's volume flux, in every equivalent.
+    @test melt_ice(m) .* m.rho_ice ≈ net .* m.rho0_seawater
+    @test melt_freshwater(m) .* m.rho_freshwater ≈ net .* m.rho0_seawater
+
+    # The output fields are the time averages of the same conversions.
+    tmp = mktempdir()
+    output = OutputConfig(; name = "equivalents", resultdir = tmp, saveday = 0.25, float_type = Float64,
+                          fields = (:melt, :frazil, :melt_ice, :melt_freshwater))
+    sim = build_isomip(CPU(); FT, nx = 20, ny = 10, isomipcond = :warm, output,
+                       params = Params(; FT, frazil_ice = RelaxedFrazilIce()))
+    run!(sim; days = 0.25, verbose = false)
+    m = sim.model
+    tm = m.tmask[2:end-1, 2:end-1] .> 0
+    Laddie.NCDatasets.Dataset(joinpath(tmp, "equivalents", "output.nc")) do ds
+        @test ds["melt_ice"].attrib["units"] == "m yr-1"
+        for k in 1:2
+            net_map = ds["melt"][:, :, k][tm] .- ds["frazil"][:, :, k][tm]
+            @test ds["melt_ice"][:, :, k][tm] ≈ net_map .* (m.rho0_seawater / m.rho_ice)
+            @test ds["melt_freshwater"][:, :, k][tm] ≈ net_map .* (m.rho0_seawater / m.rho_freshwater)
+        end
+        @test maximum(ds["melt_ice"][:, :, 2][tm]) > 0
+    end
 end
 
 @testset "I/O: optional ustar/drho/convective_instability fields and real coordinates" begin
@@ -367,7 +402,7 @@ end
         end
         @test ds["ts_mean_melt"][end] > 0
         @test ds["ts_total_melt"][:] ≈
-              ds["ts_mean_melt"][:] .* count(ice) .* m.dx .* m.dy .* m.rho_freshwater ./ 1e12
+              ds["ts_mean_melt"][:] .* count(ice) .* m.dx .* m.dy .* m.rho0_seawater ./ 1e12
         @test all(ds["ts_refreezing"][:] .== 0)
         @test all(isfinite, ds["ts_u_norm"][:])
         @test ds["ts_u_norm"][end] > 0

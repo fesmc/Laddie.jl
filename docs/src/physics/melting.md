@@ -1,7 +1,10 @@
 # Melting
 
-The melt rate ``\dot m`` (m s⁻¹ of freshwater, positive for melting) is computed on
-ice-covered cells only; ice-free [gap](../bcs/gaps.md) cells never melt. Five schemes are
+The melt rate ``\dot m`` (m s⁻¹, positive for melting) is computed on ice-covered cells
+only; ice-free [gap](../bcs/gaps.md) cells never melt. It is a volume flux of meltwater at the
+seawater density ``\rho_0``: the heat balance below is Jenkins' with the meltwater and
+seawater densities both ``\rho_0``, and the layer gains this volume. [`melt_ice`](@ref) and
+[`melt_freshwater`](@ref) convert it for an ice-sheet or an ocean model. Five schemes are
 available through `Params(; melting = ...)`:
 
 | scheme | equations | transfer coefficients |

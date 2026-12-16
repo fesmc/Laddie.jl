@@ -12,7 +12,7 @@ A constant melt rate, for example:
 using Laddie
 
 struct ConstantMelt <: AbstractMelting
-    rate::Float64   # m s⁻¹, freshwater equivalent
+    rate::Float64   # m s⁻¹, meltwater at ρ₀ like `melt`
 end
 
 function Laddie.melt!(m, s::ConstantMelt)

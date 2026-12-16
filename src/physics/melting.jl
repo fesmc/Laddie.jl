@@ -24,7 +24,7 @@ _warn_experimental(name, kind, default) = @warn(
 """
 $(TYPEDEF)
 
-Prescribed melt rate `ṁ = ṁ₀` (m yr⁻¹ freshwater, like the `melt` output) on ice-covered
+Prescribed melt rate `ṁ = ṁ₀` (m yr⁻¹, in the units of the `melt` output) on ice-covered
 cells: a scalar or a matrix the size of `mask`; negative values freeze. The layer still loses
 the heat melting requires at the local freezing point (the equivalent `γ_T` lands in
 `m.gamT`), and `u⋆` is computed for the entrainment.
@@ -40,7 +40,7 @@ PrescribedMelting(melt = 10.0 m/yr)
 $(TYPEDFIELDS)
 """
 @kwdef struct PrescribedMelting{M} <: AbstractMelting
-    "prescribed melt rate (m yr⁻¹ freshwater), a scalar or a matrix the size of `mask` (default `0`)"
+    "prescribed melt rate (m yr⁻¹, like `melt`), a scalar or a matrix the size of `mask` (default `0`)"
     melt::M = 0.0
 end
 

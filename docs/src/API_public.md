@@ -14,6 +14,8 @@ build_isomip
 run!
 time_step!
 meltstats
+melt_ice
+melt_freshwater
 to_backend
 ```
 

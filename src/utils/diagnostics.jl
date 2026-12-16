@@ -16,18 +16,57 @@ CPU scalars:
 - `total_melt`: integrated net basal melt (Gt yr⁻¹)
 - `refreezing`: integrated refreezing (Gt yr⁻¹)
 
-The net basal melt is `melt − frazil`, freshwater equivalent; `total_melt + refreezing` is the
+The net basal melt is `melt − frazil`, in the units of the solver: meltwater at ρ₀ (see
+[`melt_ice`](@ref)); the masses are `ρ₀` times the volumes. `total_melt + refreezing` is the
 melting alone. See [Melt statistics](@ref).
 """
 meltstats(sim::Simulation) = meltstats(_diag_model(sim.exec, sim))
 
 const _KG_PER_GT = 1e12     # kilogrammms per gigatonne
 
+# Net basal melt `melt − frazil` (m s⁻¹, meltwater at ρ₀) times a density ratio.
+_net_melt(m, ratio) = (m.melt .- m.frazil) .* ratio
+
+"""
+$(TYPEDSIGNATURES)
+
+Net basal melt rate `ṁ − ḟ` (melt minus frazil formation) as a thickness of ice per time,
+`(ρ₀/ρ_ice)(ṁ − ḟ)` (m s⁻¹, a new array): the basal mass balance an ice-sheet model needs.
+
+The solver's `melt` and `frazil` are volume fluxes of meltwater at the seawater density ρ₀
+(`Params.rho0_seawater`), the density the three-equation heat balance and the layer's volume
+budget assume (Lambert et al. 2023, Eqs. 1 and 8). See also [`melt_freshwater`](@ref).
+
+```jldoctest
+julia> m = build_isomip(; nx = 20, ny = 10).model;
+
+julia> round(maximum(melt_ice(m)) / maximum(m.melt); digits = 4)   # ρ₀/ρ_ice = 1028/917
+1.121
+```
+"""
+melt_ice(m::Model) = _net_melt(m, m.rho0_seawater / m.rho_ice)
+
+"""
+$(TYPEDSIGNATURES)
+
+Net basal melt rate `ṁ − ḟ` as a freshwater flux, `(ρ₀/ρ_fw)(ṁ − ḟ)` (m s⁻¹, a new array): the
+freshwater an ocean model receives, with `ρ_fw = Params.rho_freshwater`. See [`melt_ice`](@ref)
+for the solver's units.
+
+```jldoctest
+julia> m = build_isomip(; nx = 20, ny = 10).model;
+
+julia> round(maximum(melt_freshwater(m)) / maximum(m.melt); digits = 4)   # ρ₀/ρ_fw = 1028/1000
+1.028
+```
+"""
+melt_freshwater(m::Model) = _net_melt(m, m.rho0_seawater / m.rho_freshwater)
+
 function meltstats(m::Model)
     imask = m.imask
     d = m.diag
     n = sum(imask)
-    to_gigatonnes = m.dx * m.dy * m.rho_freshwater / _KG_PER_GT
+    to_gigatonnes = m.dx * m.dy * m.rho0_seawater / _KG_PER_GT
     # The net melt, m yr⁻¹; the maximum over ice cells only, so that it is negative
     # where every ice cell refreezes.
     @. d = ifelse(imask > 0, (m.melt - m.frazil) * m.seconds_per_year, -Inf)

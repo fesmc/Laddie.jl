@@ -20,7 +20,7 @@ Under the ice cover, the formation rate is
 \qquad T_f = \lambda_1 S^{p} + \lambda_2 + \lambda_3 z_b,
 ```
 
-a freshwater-equivalent rate in m s⁻¹ like the melt, available as `model.frazil`. The
+a rate in m s⁻¹ in the units of the melt (water at ``\rho_0``), available as `model.frazil`. The
 water that freezes leaves the layer at its own ``T`` and velocity, its salt stays behind,
 and its latent heat ``L \dot f`` warms the rest. So ``T`` relaxes toward ``T_f`` at the
 rate ``1/\tau``, ``S`` rises by brine rejection, and momentum per unit mass is unchanged.

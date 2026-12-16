@@ -53,11 +53,11 @@ struct Params{
     # Thermodynamics
     "tidal velocity added in quadrature in the friction velocity (m s⁻¹, default `0.01`)"
     u_tide::FT
-    "freshwater density, for the melt mass flux (kg m⁻³, default `1000`)"
+    "freshwater density, for the freshwater-equivalent melt rate `melt_freshwater` (kg m⁻³, default `1000`)"
     rho_freshwater::FT
-    "reference seawater density ρ₀, which scales δρ (kg m⁻³, default `1028`)"
+    "reference seawater density ρ₀, which scales δρ and is the density of the meltwater the layer gains (kg m⁻³, default `1028`)"
     rho0_seawater::FT
-    "ice density (kg m⁻³, default `910`); used by the solver only for the ice thickness of `LinearProfileIceConduction`, otherwise for conversions by the caller"
+    "density of the ice at the base (kg m⁻³, default `917`); used by the solver only for the ice thickness of `LinearProfileIceConduction`, otherwise for the ice-equivalent melt rate `melt_ice`"
     rho_ice::FT
     "latent heat of fusion (J kg⁻¹, default `3.34e5`)"
     L::FT
@@ -152,7 +152,7 @@ _param_defaults() = (
     u_tide = 0.01,
     rho_freshwater = 1000.0,
     rho0_seawater = 1028.0,
-    rho_ice = 910.0,
+    rho_ice = 917.0,
     L = 3.34e5,
     c_p = 3.974e3,
     c_i = 2009.0,

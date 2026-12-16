@@ -75,13 +75,14 @@ Steady linear temperature profile through the ice, with no advection ([Wiskandt 
 2025](@cite wiskandt_brief_2025), Eq. 2B; used by Losch 2008, Holland et al. 2008):
 
 ```
-q_cond = (k_i (T_f − T_s))/(ρ_fw H_i),
+q_cond = (k_i (T_f − T_s))/(ρ₀ H_i),
 ```
 
 with `T_f` the freezing point at the layer salinity (so the melt equation stays quadratic),
-`T_s` the ice forcing's `T_ice_farfield`, and `H_i = −z_b ρ₀/ρ_ice` from hydrostatic
-equilibrium. Acts for melting and refreezing alike; only large, slow shelves reach the steady
-state it assumes (see [Ice conduction](@ref)).
+`T_s` the ice forcing's `T_ice_farfield`, `H_i = −z_b ρ₀/ρ_ice` from hydrostatic
+equilibrium, and `ρ₀` the density of the meltwater, as in the melt rate. Acts for melting
+and refreezing alike; only large, slow shelves reach the steady state it assumes (see
+[Ice conduction](@ref)).
 
 Select via `Params(; ice_conduction = LinearProfileIceConduction())`; warns when constructed.
 
@@ -125,7 +126,7 @@ Base.show(io::IO, c::LinearProfileIceConduction) =
 
 # Conduction into the ice at one cell (see `AbstractIceConduction`): the effective
 # `c_i` of the melt-proportional term, and the fixed flux `q` (J kg⁻¹ m s⁻¹, per unit
-# mass of freshwater like the melt) that the heat balance carries on top of it.  `Tf`
+# mass of meltwater at ρ₀ like the melt) that the heat balance carries on top of it.  `Tf`
 # is the freezing point at the layer salinity, `T - Tf` having the sign of the melt,
 # `Ts` the ice temperature of the forcing.  The ice thickness is the hydrostatic one
 # from the draft; `_safe_div` keeps cells without ice at zero.  The switch of c_i at
@@ -134,7 +135,7 @@ Base.show(io::IO, c::LinearProfileIceConduction) =
     k = conduction.kinks
     ci_eff = c_i * _sswitch(k, T - Tf, conduction.ci_melt, conduction.ci_freeze, kink_width(k, :T))
     Hi = -z_draft * conduction.thick_ratio
-    q = _safe_div(conduction.k_ice * (Tf - Ts), Hi * conduction.rho_fw)
+    q = _safe_div(conduction.k_ice * (Tf - Ts), Hi * conduction.rho0)
     return ci_eff, q
 end
 
@@ -142,6 +143,6 @@ end
 # which the melt kernels take from here.
 function _conduction_args(m)
     ci_melt, ci_freeze, k_ice = conduction_coefficients(m.params.ice_conduction, m.FT)
-    return (; ci_melt, ci_freeze, k_ice, thick_ratio = m.rho0_seawater / m.rho_ice, rho_fw = m.rho_freshwater,
+    return (; ci_melt, ci_freeze, k_ice, thick_ratio = m.rho0_seawater / m.rho_ice, rho0 = m.rho0_seawater,
             kinks = m.params.kinks)
 end
